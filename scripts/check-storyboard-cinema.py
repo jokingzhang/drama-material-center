@@ -14,6 +14,9 @@ checking video-shot-prompt-v2 prompts for cinematic craft and anti-PPT defects:
   7. LONG_DIALOGUE_NO_RELATION_SHOT (WARN): Multi-speaker dialogue episode with zero two-shot/OTS
   8. OFFSCREEN_NAME_LEAK (WARN): Unbound off-screen character full name in non-dialogue prose
   9. POSTURE_REGRESSION (WARN): Sudden posture reversion across consecutive shots without transition
+ 10. DIALOGUE_DUPLICATE_IN_SOUND (WARN): Same verbatim dialogue line repeated in both picture and sound fields (P06-C)
+ 11. NEGATIVE_STACKING_RISK (WARN): Dense stacking of negative prohibitions inside one shot (P04/P07)
+ 12. LITERAL_FREEZE_RISK (WARN): Literal freeze/blur-prone action metaphors such as "化作一道光" or "定在半空"
 """
 
 from __future__ import annotations
@@ -46,7 +49,11 @@ META_LEAK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("内部英文/转场术语", re.compile(r"\b(?:Business|Proxemics|J-cut|L-cut|Match\s*Cut|Whip\s*Pan|Sound\s*Bridge|Hit-Stop)\b", re.IGNORECASE)),
     ("规划层元标签", re.compile(r"(?:^|\n)\s*(?:状态|重音)[：:]")),
     ("敷衍占位词", re.compile(r"(?:同上|其余同理|格式参照前文|继承上一镜|详见上文)")),
+    ("导演评审元注释(P06-B)", re.compile(r"(?:之所以这样写|上次失败|为了防止模型|防止模型误解|避免模型误解|仅供内部参考)")),
 ]
+
+NEGATIVE_PROHIBITION_RE = re.compile(r"(?:不要|切勿|切忌|禁止|严禁|不许|不准|不得|不允许|别让|别把|别再)")
+LITERAL_FREEZE_RE = re.compile(r"(?:化作一道光|化作残影|化作烟雾|定在半空|仿佛一切静止|时间仿佛静止|子弹时间|升格慢放)")
 
 STATIC_CAMERA_RE = re.compile(r"(?:固定机位|固定镜头|固定反打|固定正打|固定拍|固定肩上|稳住[^，。；]*焦点|保持固定|静止机位)")
 CAMERA_MOTION_RE = re.compile(
@@ -293,9 +300,9 @@ def check_unit(
             )
         )
 
-    # 2. Meta-language / planning term leaks
+    # 2. Meta-language / planning term leaks (exclude quoted verbatim dialogue per P06 CONTENT boundary)
     body_for_meta = unit.atmosphere + "\n" + "\n".join(
-        f"{s.camera}\n{s.picture}\n{s.lighting}\n{s.sound}" for s in unit.shots
+        f"{s.camera}\n{strip_dialogue(s.picture)}\n{s.lighting}\n{strip_dialogue(s.sound)}" for s in unit.shots
     )
     for label, pattern in META_LEAK_PATTERNS:
         m = pattern.search(body_for_meta)
@@ -393,6 +400,44 @@ def check_unit(
             )
         if STAND_UP_RE.search(non_dialogue_pic):
             unit_stood_up = True
+
+        # 3e-1. P06-C: Same verbatim dialogue line repeated inside sound field
+        pic_quotes = [q.strip() for q in DIALOGUE_QUOTE_RE.findall(shot.picture) if len(q.strip()) >= 4]
+        for q in pic_quotes:
+            if q in shot.sound:
+                issues.append(
+                    Issue(
+                        "WARN",
+                        "DIALOGUE_DUPLICATE_IN_SOUND",
+                        loc,
+                        f"台词原句「{q[:16]}{'…' if len(q) > 16 else ''}」同时出现在画面与音效字段，易诱发模型重复朗读两遍（P06-C）；音效字段请只写说话人音色、语气与环境声。",
+                    )
+                )
+                break
+
+        # 3e-2. P04/P07: Dense negative prohibition stacking inside one shot
+        neg_hits = NEGATIVE_PROHIBITION_RE.findall(shot.camera + "\n" + non_dialogue_pic)
+        if len(neg_hits) >= 4:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "NEGATIVE_STACKING_RISK",
+                    loc,
+                    f"单镜非对白正文内堆叠了 {len(neg_hits)} 处否定禁令（P04/P07），易触发负向激活或注意力膨胀；请压缩为最短必要控制，仅在上下文唯一支持时转正向表述。",
+                )
+            )
+
+        # 3e-3. Literal freeze / blur-prone action metaphors
+        m_freeze = LITERAL_FREEZE_RE.search(shot.camera + "\n" + non_dialogue_pic)
+        if m_freeze:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "LITERAL_FREEZE_RISK",
+                    loc,
+                    f"检测到高风险字面停帧/糊影词「{m_freeze.group(0)}」，模型易真的定住或糊成光团黑影；建议改为清晰物理位移轨迹、落点刹停或“闪一帧冲击，一闪即过”。",
+                )
+            )
 
     # 3e. Consecutive flat identical shots within unit
     for i in range(len(shot_meta_seq) - 2):

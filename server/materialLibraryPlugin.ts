@@ -229,13 +229,23 @@ function attachMaterialMiddleware(server: ViteDevServer | PreviewServer, workspa
         return;
       }
 
-      if (request.method === "GET" && route.action === "cover") {
+      if ((request.method === "GET" || request.method === "HEAD") && route.action === "cover") {
         const target = await workspace.resolveProjectCover(route.projectId);
-        response.statusCode = 200;
+        const fileStat = await stat(target);
+        const etag = `W/"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}"`;
         response.setHeader("Content-Type", contentTypes[extname(target).toLowerCase()] ?? "application/octet-stream");
         response.setHeader("Content-Disposition", "inline");
-        response.setHeader("Cache-Control", "no-store");
-        createReadStream(target).pipe(response);
+        response.setHeader("ETag", etag);
+        response.setHeader("Cache-Control", "private, max-age=60, must-revalidate");
+        if (request.headers["if-none-match"] === etag) {
+          response.statusCode = 304;
+          response.end();
+          return;
+        }
+        response.statusCode = 200;
+        response.setHeader("Content-Length", fileStat.size);
+        if (request.method === "HEAD") response.end();
+        else createReadStream(target).pipe(response);
         return;
       }
 
@@ -301,12 +311,19 @@ function attachMaterialMiddleware(server: ViteDevServer | PreviewServer, workspa
         const target = await workspace.resolveMaterialPath(route.projectId, url.searchParams.get("path") ?? "");
         const fileStat = await stat(target);
         if (!fileStat.isFile()) throw new ProjectWorkspaceError("material_not_found", "素材文件不存在。");
+        const etag = `W/"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}"`;
         const rangeHeader = request.headers.range;
         const range = parseKnowledgeMediaRange(typeof rangeHeader === "string" ? rangeHeader : undefined, fileStat.size);
         response.setHeader("Content-Type", contentTypes[extname(target).toLowerCase()] ?? "application/octet-stream");
         response.setHeader("Content-Disposition", "inline");
         response.setHeader("Accept-Ranges", "bytes");
-        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("ETag", etag);
+        response.setHeader("Cache-Control", "private, max-age=30, must-revalidate");
+        if (!rangeHeader && request.headers["if-none-match"] === etag) {
+          response.statusCode = 304;
+          response.end();
+          return;
+        }
         if (rangeHeader && !range) {
           response.statusCode = 416;
           response.setHeader("Content-Range", `bytes */${fileStat.size}`);

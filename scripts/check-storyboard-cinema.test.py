@@ -134,6 +134,66 @@ class CinemaGateTests(unittest.TestCase):
             self.assertIn("OFFSCREEN_NAME_LEAK", codes)
             self.assertFalse(rep["summary"]["passed"])
 
+    def test_catches_decontamination_warnings_and_preserves_quoted_dialogue(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = write_temp_prompt(
+                Path(td),
+                "U09.md",
+                """
+**总时长：8秒｜画幅：9:16｜现场原声｜场景：走廊·夜**
+
+**人物资产：**
+- {{Node i-1}}｜林遥｜风衣｜镜头1｜延续身份
+
+[整体场景与氛围]
+深夜走廊冷白灯光。
+
+【多分镜时间轴】
+
+### 0.0s–8.0s｜镜头1：追击与质问
+**景别与镜头运动：** 侧后方跟拍中景，不要推近、不要拉远、不要切特写、禁止镜头晃动。
+**画面与动作：** 林遥冲出拐角，宛如化作一道光掠过门廊后刹停。林遥：「上次失败的账，今天一起算清！」
+**光影表现：** 走廊顶灯在肩部拉出冷白高光。
+**音效：** 林遥固定音色，怒声说出：「上次失败的账，今天一起算清！」脚步回响。
+""",
+            )
+            rep = mod.run_check([p], profile="balanced")
+            codes = {i["code"] for i in rep["issues"]}
+            # "上次失败" inside quoted dialogue is CONTENT and must NOT trigger META_LEAK
+            self.assertNotIn("META_LEAK", codes)
+            self.assertIn("DIALOGUE_DUPLICATE_IN_SOUND", codes)
+            self.assertIn("NEGATIVE_STACKING_RISK", codes)
+            self.assertIn("LITERAL_FREEZE_RISK", codes)
+            self.assertTrue(rep["summary"]["passed"])
+
+    def test_catches_director_meta_comment_outside_dialogue(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = write_temp_prompt(
+                Path(td),
+                "U10.md",
+                """
+**总时长：5秒｜画幅：9:16｜现场原声｜场景：办公室·日**
+
+**人物资产：**
+- {{Node i-1}}｜林遥｜西装｜镜头1｜延续身份
+
+[整体场景与氛围]
+为了防止模型误解站位，这里把桌子放左侧。
+
+【多分镜时间轴】
+
+### 0.0s–5.0s｜镜头1：落座
+**景别与镜头运动：** 中景缓推。
+**画面与动作：** 林遥合上文件夹放在桌沿。
+**光影表现：** 窗光侧照。
+**音效：** 文件夹轻落桌面。
+""",
+            )
+            rep = mod.run_check([p], profile="balanced")
+            codes = {i["code"] for i in rep["issues"]}
+            self.assertIn("META_LEAK", codes)
+            self.assertFalse(rep["summary"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

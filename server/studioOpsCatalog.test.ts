@@ -52,7 +52,18 @@ describe("studioOpsCatalog", () => {
           { id: "p3", name: "剧三", stage: "概念", summary: "储备题材" },
         ],
         accounts: [
-          { id: "a1", name: "主号", role: "教程IP", status: "清理中", platforms: ["抖音", "小红书"], positioning: "一人剧组" },
+          {
+            id: "a1",
+            name: "主号",
+            role: "教程IP",
+            status: "清理中",
+            platforms: ["抖音", "小红书"],
+            summary: "一人剧组主号简介",
+            positioning: "一人剧组",
+            currentStatus: ["当前 53 粉"],
+            problems: ["标签分裂"],
+            nextPlans: ["分批隐藏旧帖"],
+          },
         ],
       }),
       "utf8",
@@ -89,6 +100,12 @@ describe("studioOpsCatalog", () => {
     expect(overview.available).toBe(true);
     expect(overview.state.projects).toHaveLength(3);
     expect(overview.state.accounts).toHaveLength(1);
+    expect(overview.state.accounts[0]).toMatchObject({
+      summary: "一人剧组主号简介",
+      currentStatus: ["当前 53 粉"],
+      problems: ["标签分裂"],
+      nextPlans: ["分批隐藏旧帖"],
+    });
     expect(overview.todos.items).toHaveLength(2);
     expect(overview.todos.items[0]).toMatchObject({
       category: "账号运营",
@@ -136,5 +153,148 @@ describe("studioOpsCatalog", () => {
     await expect(catalog.readDocument("../secret.md")).rejects.toBeInstanceOf(StudioOpsError);
     await expect(catalog.readDocument("state.json")).rejects.toBeInstanceOf(StudioOpsError);
     await expect(catalog.readDocument("escape.md")).rejects.toBeInstanceOf(StudioOpsError);
+  });
+
+  it("reads safe image assets and updates account avatars atomically", async () => {
+    const root = await makeTempDir();
+    await writeFile(
+      join(root, "state.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        studioName: "测试工作台",
+        focusSummary: "",
+        updatedAt: "2026-11-28T10:00:00Z",
+        accounts: [
+          {
+            id: "doudao-aigc",
+            name: "兜导AIGC",
+            role: "主号",
+            status: "运营中",
+            platforms: ["小红书"],
+            bio: "第一行简介\n第二行简介",
+            handles: [{ platform: "小红书", followers: "225", likes: "4,793", primary: true }],
+            platformSnapshots: [
+              {
+                platform: "小红书",
+                accountHandle: "lingjie347",
+                followers: 225,
+                followerTarget: 500,
+                likes: 4793,
+                period: "近7日",
+                metrics: [{ label: "曝光数", value: "830", delta: "-29%", deltaTone: "down" }],
+              },
+            ],
+            positioning: "一人剧组",
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const catalog = createStudioOpsCatalog(root);
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const uploaded = await catalog.updateAccountAvatar("doudao-aigc", pngBytes, "image/png");
+    expect(uploaded.avatarPath).toBe("accounts/avatars/doudao-aigc.png");
+    expect(uploaded.account.avatar).toBe("accounts/avatars/doudao-aigc.png");
+
+    const overview = await catalog.getOverview({ includeDocs: false });
+    expect(overview.documents).toEqual([]);
+    expect(overview.state.accounts[0]).toMatchObject({
+      avatar: "accounts/avatars/doudao-aigc.png",
+      bio: "第一行简介\n第二行简介",
+      handles: [{ platform: "小红书", followers: "225", likes: "4,793", primary: true }],
+      platformSnapshots: [
+        {
+          platform: "小红书",
+          accountHandle: "lingjie347",
+          followers: 225,
+          followerTarget: 500,
+          likes: 4793,
+          period: "近7日",
+          metrics: [{ label: "曝光数", value: "830", delta: "-29%", deltaTone: "down" }],
+        },
+      ],
+    });
+
+    const asset = await catalog.readAsset("accounts/avatars/doudao-aigc.png");
+    expect(asset.contentType).toBe("image/png");
+    expect(asset.content.equals(pngBytes)).toBe(true);
+
+    await expect(catalog.readAsset("../state.json")).rejects.toBeInstanceOf(StudioOpsError);
+    await expect(catalog.readAsset("state.json")).rejects.toBeInstanceOf(StudioOpsError);
+
+    expect(await catalog.readAccountAnalytics("doudao-aigc")).toBeNull();
+    await mkdir(join(root, "accounts"), { recursive: true });
+    await writeFile(
+      join(root, "accounts", "doudao-aigc-analytics.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        accountId: "doudao-aigc",
+        syncedAt: "2026-11-28 13:15",
+        history: [
+          {
+            date: "2026-11-27",
+            milestone: "换新简介",
+            platforms: { 小红书: { followers: 225, exposure: 136 } },
+          },
+        ],
+        posts: [
+          {
+            id: "p1",
+            title: "纯手工代码",
+            publishedAt: "2026-09-19",
+            platforms: [{ platform: "抖音", views: 7197, likes: 143, ctr: "30.51%" }],
+          },
+        ],
+        seriesName: "痛点系列",
+        seriesEpisodes: [{ code: "EP01", title: "第一期", angle: "废片对比", status: "in_progress" }],
+        diagnostics: [{ tone: "info", metric: "CTR 30.5%", insight: "继续做真实痛点" }],
+      }),
+      "utf8",
+    );
+    const analytics = await catalog.readAccountAnalytics("doudao-aigc");
+    expect(analytics).toMatchObject({
+      accountId: "doudao-aigc",
+      seriesName: "痛点系列",
+      history: [{ date: "2026-11-27", milestone: "换新简介" }],
+      posts: [{ id: "p1", title: "纯手工代码" }],
+      seriesEpisodes: [{ code: "EP01", status: "in_progress" }],
+      diagnostics: [{ tone: "info", metric: "CTR 30.5%" }],
+    });
+  });
+
+  it("lists and reads studio ops presentation decks while rejecting unsafe deck IDs", async () => {
+    const root = await makeTempDir();
+    await mkdir(join(root, "decks"), { recursive: true });
+    await writeFile(
+      join(root, "decks", "ep01-demo.json"),
+      JSON.stringify({
+        id: "ep01-demo",
+        episode: "EP01",
+        title: "测试 3D 演播模板",
+        aspectRatio: "9:16",
+        slides: [
+          { id: "s1", type: "cold-open", durationSec: 8, boringTitle: "A", hookTitle: "B" },
+          { id: "s2", type: "outro-cta", durationSec: 10, packTitle: "资料包" },
+        ],
+      }),
+      "utf8",
+    );
+
+    const catalog = createStudioOpsCatalog(root);
+    const listed = await catalog.listDecks();
+    expect(listed.available).toBe(true);
+    expect(listed.decks).toHaveLength(1);
+    expect(listed.decks[0]).toMatchObject({
+      id: "ep01-demo",
+      episode: "EP01",
+      slideCount: 2,
+      estimatedSeconds: 18,
+    });
+
+    const detail = await catalog.readDeck("ep01-demo");
+    expect(detail.slides).toHaveLength(2);
+    await expect(catalog.readDeck("../escape")).rejects.toBeInstanceOf(StudioOpsError);
+    await expect(catalog.readDeck("missing")).rejects.toBeInstanceOf(StudioOpsError);
   });
 });

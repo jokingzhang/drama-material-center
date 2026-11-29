@@ -55,12 +55,19 @@ export function weeklyRadarReportPath(reportId: string) {
   return `${weeklyRadarPath()}/reports/${encodeURIComponent(reportId)}`;
 }
 
-export function studioOpsPath(tab?: "todos" | "accounts" | "docs", docPath?: string) {
+export function studioOpsPath(tab?: "todos" | "accounts") {
   const params = new URLSearchParams();
   if (tab) params.set("tab", tab);
-  if (tab === "docs" && docPath) params.set("doc", docPath);
   const query = params.toString();
   return query ? `/studio-ops?${query}` : "/studio-ops";
+}
+
+export function studioOpsAccountPath(accountId: string) {
+  return `/studio-ops/accounts/${encodeURIComponent(accountId)}`;
+}
+
+export function studioOpsDeckPath(deckId?: string) {
+  return deckId ? `/studio-ops/deck/${encodeURIComponent(deckId)}` : "/studio-ops/deck";
 }
 
 export type KnowledgeCaseEntry = "image-asset" | "shot-prompt";

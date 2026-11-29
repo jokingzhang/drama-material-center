@@ -10,6 +10,9 @@ import {
   projectStoryOverviewPath,
   projectStorySectionPath,
   projectStoryPath,
+  studioOpsAccountPath,
+  studioOpsDeckPath,
+  studioOpsPath,
   weeklyRadarPath,
   weeklyRadarReportPath,
 } from "./routes";
@@ -58,5 +61,15 @@ describe("AI video weekly radar routes", () => {
     expect(weeklyRadarReportPath("2026-09-14--2026-09-20-v01")).toBe(
       "/ai-video-radar/reports/2026-09-14--2026-09-20-v01",
     );
+  });
+});
+
+describe("studio ops routes", () => {
+  it("builds refresh-safe tab, account detail, and deck URLs", () => {
+    expect(studioOpsPath()).toBe("/studio-ops");
+    expect(studioOpsPath("accounts")).toBe("/studio-ops?tab=accounts");
+    expect(studioOpsAccountPath("doudao-aigc")).toBe("/studio-ops/accounts/doudao-aigc");
+    expect(studioOpsDeckPath()).toBe("/studio-ops/deck");
+    expect(studioOpsDeckPath("ep01-script-models")).toBe("/studio-ops/deck/ep01-script-models");
   });
 });

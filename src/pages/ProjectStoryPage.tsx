@@ -33,7 +33,7 @@ import {
 } from "../components/StoryAssetGallery";
 import { StoryCommandPalette } from "../components/StoryCommandPalette";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { getProjects } from "../lib/materials";
+import { getProjects, peekProjectsCache } from "../lib/materials";
 import {
   compactScheduleDate,
   currentSchedulePhase,
@@ -42,7 +42,7 @@ import {
   schedulePhaseState,
   scheduleTodayLabel,
 } from "../lib/productionSchedule";
-import { getProjectStory, storyAssetLibraryPath } from "../lib/projectStory";
+import { getProjectStory, peekProjectStoryCache, peekProjectStoryShell, storyAssetLibraryPath } from "../lib/projectStory";
 import { collectSceneDedicatedAssets, deduplicateCurrentStoryAssets as deduplicateAssets } from "../lib/storyAssets";
 import {
   updateSpotlightPosition,
@@ -1418,16 +1418,24 @@ export function ProjectStoryPage() {
   const navigate = useNavigate();
   const activeSection: ProjectStorySection = characterId ? "characters" : locationId ? "locations" : episodeId ? "episodes" : requestedSection(location.search);
   const requestKey = `${projectId}\u0000${episodeId ?? ""}`;
-  const [storyResult, setStoryResult] = useState<{ key: string; story: ProjectStoryReadModel }>();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [storyResult, setStoryResult] = useState<{ key: string; projectId: string; story: ProjectStoryReadModel } | undefined>(() => {
+    const cached = peekProjectStoryCache(projectId, episodeId);
+    return cached ? { key: requestKey, projectId, story: cached } : undefined;
+  });
+  const [projects, setProjects] = useState<ProjectSummary[]>(() => peekProjectsCache());
   const [errorResult, setErrorResult] = useState<{ key: string; message: string }>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const mainContentRef = useRef<HTMLDivElement>(null);
-  const story = storyResult?.key === requestKey ? storyResult.story : undefined;
+  const cachedExactStory = peekProjectStoryCache(projectId, episodeId);
+  const exactStory = storyResult?.key === requestKey ? storyResult.story : cachedExactStory;
+  const sameProjectShell = (storyResult?.projectId === projectId ? storyResult.story : undefined)
+    ?? peekProjectStoryShell(projectId);
+  const story = exactStory ?? (!episodeId ? sameProjectShell : sameProjectShell);
+  const waitingEpisodeDetail = Boolean(episodeId && story && story.episode?.id !== episodeId);
   const error = errorResult?.key === requestKey ? errorResult.message : "";
-  const viewKey = `${projectId}:${activeSection}:${characterId ?? ""}:${locationId ?? ""}:${episodeId ?? ""}:${sceneId ?? ""}:${Boolean(story)}`;
+  const viewKey = `${projectId}:${activeSection}:${characterId ?? ""}:${locationId ?? ""}:${episodeId ?? ""}:${sceneId ?? ""}:${Boolean(story)}:${waitingEpisodeDetail}`;
 
   useScrollProgressBar(scrollRef, progressBarRef, viewKey);
   useScrollReveal(scrollRef, mainContentRef, viewKey);
@@ -1448,12 +1456,26 @@ export function ProjectStoryPage() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    getProjects()
+      .then((projectResponse) => {
+        if (active) setProjects(projectResponse.projects);
+      })
+      .catch(() => {
+        // Project switcher falls back gracefully if list fails.
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     setErrorResult(undefined);
-    Promise.all([getProjectStory(projectId, episodeId, controller.signal), getProjects()])
-      .then(([nextStory, projectResponse]) => { setStoryResult({ key: requestKey, story: nextStory }); setProjects(projectResponse.projects); })
+    getProjectStory(projectId, episodeId, controller.signal)
+      .then((nextStory) => { setStoryResult({ key: requestKey, projectId, story: nextStory }); })
       .catch((reason: unknown) => {
-        if (!(reason instanceof DOMException && reason.name === "AbortError")) setErrorResult({ key: requestKey, message: reason instanceof Error ? reason.message : "无法读取剧本业务索引" });
+        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+          setErrorResult({ key: requestKey, message: reason instanceof Error ? reason.message : "无法读取剧本业务索引" });
+        }
       });
     return () => controller.abort();
   }, [episodeId, projectId, requestKey]);
@@ -1534,7 +1556,9 @@ export function ProjectStoryPage() {
                     ? <LocationDetail story={story} storyLocation={storyLocation} onOpen={(asset, siblingAssets) => setPreview(asset, false, siblingAssets)} />
                     : <div className="story-inline-error" role="alert">场景 {locationId} 不存在。<Link to={projectStorySectionPath(projectId, "locations")}>返回场景设定</Link></div>
                   : episodeId
-                    ? <EpisodeDetail story={story} sceneId={sceneId} scrollRef={scrollRef} onOpen={(asset, siblingAssets) => setPreview(asset, false, siblingAssets)} />
+                    ? waitingEpisodeDetail
+                      ? <div className="story-loading"><RefreshCw size={22} className="spinning" />正在读取 {episodeId} 分集详情…</div>
+                      : <EpisodeDetail story={story} sceneId={sceneId} scrollRef={scrollRef} onOpen={(asset, siblingAssets) => setPreview(asset, false, siblingAssets)} />
                     : <StoryOverview story={story} activeSection={activeSection} onOpen={(asset, siblingAssets) => setPreview(asset, false, siblingAssets)} />}
             </div>
           </div>

@@ -32,6 +32,46 @@ export interface StudioOpsProject {
   updatedAt?: string;
 }
 
+export interface StudioOpsAccountHandle {
+  platform: string;
+  handle?: string;
+  followers?: string;
+  likes?: string;
+  primary?: boolean;
+}
+
+export interface StudioOpsPlatformStat {
+  label: string;
+  value: string;
+  delta?: string;
+  deltaTone?: "up" | "down" | "flat";
+}
+
+export interface StudioOpsPlatformRecentPost {
+  title: string;
+  metricsText?: string;
+  updatedAt?: string;
+}
+
+export interface StudioOpsPlatformSnapshot {
+  platform: string;
+  accountName?: string;
+  accountHandle?: string;
+  status?: string;
+  primary?: boolean;
+  bio?: string;
+  followers: number;
+  followerTarget?: number;
+  following?: number;
+  likes?: number;
+  likesLabel?: string;
+  period?: string;
+  syncedAt?: string;
+  metrics?: StudioOpsPlatformStat[];
+  recentPost?: StudioOpsPlatformRecentPost;
+  creatorUrl?: string;
+}
+
 export interface StudioOpsAccount {
   id: string;
   name: string;
@@ -39,9 +79,17 @@ export interface StudioOpsAccount {
   status: string;
   tone?: StudioOpsTone;
   platforms: string[];
+  avatar?: string;
+  bio?: string;
+  handles?: StudioOpsAccountHandle[];
+  platformSnapshots?: StudioOpsPlatformSnapshot[];
   followers?: string;
+  summary?: string;
   positioning: string;
   monetization?: string;
+  currentStatus?: string[];
+  problems?: string[];
+  nextPlans?: string[];
   nextAction?: string;
   docPath?: string;
 }
@@ -91,6 +139,94 @@ export interface StudioOpsDocumentDetail extends StudioOpsDocumentSummary {
   content: string;
 }
 
+export type StudioOpsDeckAspect = "9:16" | "3:4" | "16:9";
+
+export type StudioOpsDeckSlideType =
+  | "cold-open"
+  | "stat-monolith"
+  | "vs-split"
+  | "redline-rewrite"
+  | "media-compare"
+  | "workflow-steps"
+  | "outro-cta";
+
+export interface StudioOpsDeckSlide {
+  id: string;
+  type: StudioOpsDeckSlideType;
+  kicker?: string;
+  durationSec?: number;
+  voiceover?: string;
+  cueNote?: string;
+  // cold-open
+  boringTitle?: string;
+  boringSubtitle?: string;
+  hookTitle?: string;
+  hookAccent?: string;
+  hookSubtitle?: string;
+  // stat-monolith
+  heroValue?: string;
+  heroUnit?: string;
+  headline?: string;
+  subline?: string;
+  milestones?: Array<{ label: string; value: string; note?: string; highlight?: boolean }>;
+  // vs-split
+  cards?: Array<{
+    badge: string;
+    title: string;
+    accent?: "neutral" | "red" | "amber" | "green";
+    quote?: string;
+    quoteSource?: string;
+    points: Array<{ kind: "pro" | "con" | "note"; text: string }>;
+  }>;
+  // redline-rewrite
+  rewrites?: Array<{
+    beforeLabel: string;
+    beforeText: string;
+    beforeIssue?: string;
+    afterLabel: string;
+    afterText: string;
+    ruleTag?: string;
+  }>;
+  // media-compare
+  mediaCompare?: {
+    headline: string;
+    subline?: string;
+    before: { label: string; badge?: string; src: string; kind: "image" | "video"; caption?: string };
+    after: { label: string; badge?: string; src: string; kind: "image" | "video"; caption?: string };
+  };
+  // workflow-steps
+  steps?: Array<{
+    num: string;
+    title: string;
+    detail: string;
+    tag?: string;
+  }>;
+  // outro-cta
+  packTitle?: string;
+  packSubtitle?: string;
+  packItems?: string[];
+  ctaBadge?: string;
+  question?: string;
+  footnote?: string;
+}
+
+export interface StudioOpsDeckSummary {
+  id: string;
+  episode: string;
+  title: string;
+  subtitle?: string;
+  seriesName?: string;
+  authorHandle?: string;
+  aspectRatio: StudioOpsDeckAspect;
+  slideCount: number;
+  estimatedSeconds: number;
+  updatedAt: string;
+}
+
+export interface StudioOpsDeckDetail extends StudioOpsDeckSummary {
+  slides: StudioOpsDeckSlide[];
+}
+
 export interface StudioOpsStatus {
   available: boolean;
 }
@@ -100,7 +236,74 @@ export interface StudioOpsOverview {
   state: StudioOpsState;
   todos: StudioOpsTodosFile;
   documents: StudioOpsDocumentSummary[];
+  analyticsByAccount?: Record<string, StudioOpsAccountAnalytics>;
   issues: string[];
+}
+
+export interface StudioOpsHistoryPlatformPoint {
+  followers?: number;
+  exposure?: number;
+  views?: number;
+  visitors?: number;
+  interactions?: number;
+}
+
+export interface StudioOpsHistoryPoint {
+  date: string;
+  milestone?: string;
+  platforms: Record<string, StudioOpsHistoryPlatformPoint>;
+}
+
+export interface StudioOpsPostPlatformMetric {
+  platform: string;
+  views: number;
+  likes: number;
+  collects?: number;
+  comments?: number;
+  shares?: number;
+  ctr?: string;
+  completionRate?: string;
+  bounce2s?: string;
+  newFollowers?: number;
+  visibility?: "public" | "private";
+  url?: string;
+}
+
+export interface StudioOpsPostEntry {
+  id: string;
+  title: string;
+  publishedAt: string;
+  duration?: string;
+  series?: string;
+  cover?: string;
+  url?: string;
+  takeaway?: string;
+  platforms: StudioOpsPostPlatformMetric[];
+}
+
+export interface StudioOpsSeriesEpisode {
+  code: string;
+  title: string;
+  angle: string;
+  status: "published" | "in_progress" | "planned";
+  postId?: string;
+}
+
+export interface StudioOpsDiagnostic {
+  tone: StudioOpsTone;
+  metric: string;
+  insight: string;
+}
+
+export interface StudioOpsAccountAnalytics {
+  schemaVersion: 1;
+  accountId: string;
+  syncedAt: string;
+  history: StudioOpsHistoryPoint[];
+  posts: StudioOpsPostEntry[];
+  seriesName?: string;
+  seriesEpisodes?: StudioOpsSeriesEpisode[];
+  diagnostics?: StudioOpsDiagnostic[];
 }
 
 export class StudioOpsError extends Error {
@@ -109,6 +312,9 @@ export class StudioOpsError extends Error {
       | "ops_unavailable"
       | "invalid_path"
       | "doc_not_found"
+      | "deck_not_found"
+      | "asset_not_found"
+      | "account_not_found"
       | "todo_not_found"
       | "invalid_payload"
       | "invalid_data",
@@ -124,8 +330,121 @@ const VALID_COLORS = new Set<StudioOpsColor>(["purple", "blue", "amber", "green"
 const VALID_BUCKETS = new Set<StudioOpsTodoBucket>(["now", "waiting", "decide", "later"]);
 const VALID_STATUSES = new Set<StudioOpsTodoStatus>(["todo", "in_progress", "done"]);
 const VALID_TIME_SLOTS = new Set<StudioOpsTodoTimeSlot>(["fragment", "deep", "any"]);
+const VALID_ASPECTS = new Set<StudioOpsDeckAspect>(["9:16", "3:4", "16:9"]);
+const VALID_SLIDE_TYPES = new Set<StudioOpsDeckSlideType>([
+  "cold-open",
+  "stat-monolith",
+  "vs-split",
+  "redline-rewrite",
+  "media-compare",
+  "workflow-steps",
+  "outro-cta",
+]);
 
 const IGNORED_NAMES = new Set([".gitkeep", ".DS_Store", "Thumbs.db"]);
+const IMAGE_CONTENT_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+const CONTENT_TYPE_EXTENSIONS: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/jpg": ".jpg",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+};
+const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
+
+function asOptionalMultilineString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.replace(/\r\n/g, "\n").trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function asOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const num = Number(value.replace(/,/g, "").trim());
+    if (Number.isFinite(num)) return num;
+  }
+  return undefined;
+}
+
+function asDeltaTone(value: unknown): "up" | "down" | "flat" | undefined {
+  if (value === "up" || value === "down" || value === "flat") return value;
+  return undefined;
+}
+
+function asPlatformStats(value: unknown): StudioOpsPlatformStat[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => ({
+      label: asString(entry.label, ""),
+      value: asString(entry.value, ""),
+      delta: asOptionalString(entry.delta),
+      deltaTone: asDeltaTone(entry.deltaTone),
+    }))
+    .filter((entry) => entry.label.length > 0 && entry.value.length > 0);
+}
+
+function asPlatformRecentPost(value: unknown): StudioOpsPlatformRecentPost | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const obj = value as Record<string, unknown>;
+  const title = asString(obj.title, "");
+  if (!title) return undefined;
+  return {
+    title,
+    metricsText: asOptionalString(obj.metricsText),
+    updatedAt: asOptionalString(obj.updatedAt),
+  };
+}
+
+function asPlatformSnapshots(value: unknown): StudioOpsPlatformSnapshot[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => {
+      const metrics = asPlatformStats(entry.metrics);
+      const recentPost = asPlatformRecentPost(entry.recentPost);
+      return {
+        platform: asString(entry.platform, ""),
+        accountName: asOptionalString(entry.accountName),
+        accountHandle: asOptionalString(entry.accountHandle),
+        status: asOptionalString(entry.status),
+        ...(entry.primary === true ? { primary: true } : {}),
+        bio: asOptionalMultilineString(entry.bio),
+        followers: asOptionalNumber(entry.followers) ?? 0,
+        followerTarget: asOptionalNumber(entry.followerTarget),
+        following: asOptionalNumber(entry.following),
+        likes: asOptionalNumber(entry.likes),
+        likesLabel: asOptionalString(entry.likesLabel),
+        period: asOptionalString(entry.period),
+        syncedAt: asOptionalString(entry.syncedAt),
+        ...(metrics.length > 0 ? { metrics } : {}),
+        ...(recentPost ? { recentPost } : {}),
+        creatorUrl: asOptionalString(entry.creatorUrl),
+      };
+    })
+    .filter((entry) => entry.platform.length > 0);
+}
+
+function asHandles(value: unknown): StudioOpsAccountHandle[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => ({
+      platform: asString(entry.platform, ""),
+      handle: asOptionalString(entry.handle),
+      followers: asOptionalString(entry.followers),
+      likes: asOptionalString(entry.likes),
+      ...(entry.primary === true ? { primary: true } : {}),
+    }))
+    .filter((entry) => entry.platform.length > 0);
+}
 
 function isIgnoredName(name: string): boolean {
   return IGNORED_NAMES.has(name) || name.startsWith(".");
@@ -174,6 +493,116 @@ function normalizeRelativePath(input: string): string {
 
 function isInsideRoot(root: string, candidate: string): boolean {
   return candidate === root || candidate.startsWith(`${root}${sep}`);
+}
+
+function parseAccountAnalytics(raw: unknown, fallbackAccountId: string): StudioOpsAccountAnalytics {
+  if (!raw || typeof raw !== "object") {
+    throw new StudioOpsError("invalid_data", "账号分析数据必须是 JSON 对象。");
+  }
+  const obj = raw as Record<string, unknown>;
+  const historyRaw = Array.isArray(obj.history) ? obj.history : [];
+  const postsRaw = Array.isArray(obj.posts) ? obj.posts : [];
+  const episodesRaw = Array.isArray(obj.seriesEpisodes) ? obj.seriesEpisodes : [];
+  const diagnosticsRaw = Array.isArray(obj.diagnostics) ? obj.diagnostics : [];
+
+  const history: StudioOpsHistoryPoint[] = historyRaw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => {
+      const platformsRaw = entry.platforms && typeof entry.platforms === "object" ? (entry.platforms as Record<string, unknown>) : {};
+      const platforms: Record<string, StudioOpsHistoryPlatformPoint> = {};
+      for (const [key, val] of Object.entries(platformsRaw)) {
+        if (!val || typeof val !== "object") continue;
+        const p = val as Record<string, unknown>;
+        platforms[key] = {
+          ...(asOptionalNumber(p.followers) !== undefined ? { followers: asOptionalNumber(p.followers) } : {}),
+          ...(asOptionalNumber(p.exposure) !== undefined ? { exposure: asOptionalNumber(p.exposure) } : {}),
+          ...(asOptionalNumber(p.views) !== undefined ? { views: asOptionalNumber(p.views) } : {}),
+          ...(asOptionalNumber(p.visitors) !== undefined ? { visitors: asOptionalNumber(p.visitors) } : {}),
+          ...(asOptionalNumber(p.interactions) !== undefined ? { interactions: asOptionalNumber(p.interactions) } : {}),
+        };
+      }
+      return {
+        date: asString(entry.date, ""),
+        milestone: asOptionalString(entry.milestone),
+        platforms,
+      };
+    })
+    .filter((entry) => entry.date.length > 0);
+
+  const posts: StudioOpsPostEntry[] = postsRaw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry, index) => {
+      const platList = Array.isArray(entry.platforms) ? entry.platforms : [];
+      const platforms: StudioOpsPostPlatformMetric[] = platList
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === "object"))
+        .map((p): StudioOpsPostPlatformMetric => {
+          const visibility: "public" | "private" | undefined =
+            p.visibility === "private" ? "private" : p.visibility === "public" ? "public" : undefined;
+          return {
+            platform: asString(p.platform, ""),
+            views: asOptionalNumber(p.views) ?? 0,
+            likes: asOptionalNumber(p.likes) ?? 0,
+            collects: asOptionalNumber(p.collects),
+            comments: asOptionalNumber(p.comments),
+            shares: asOptionalNumber(p.shares),
+            ctr: asOptionalString(p.ctr),
+            completionRate: asOptionalString(p.completionRate),
+            bounce2s: asOptionalString(p.bounce2s),
+            newFollowers: asOptionalNumber(p.newFollowers),
+            visibility,
+            url: asOptionalString(p.url),
+          };
+        })
+        .filter((p) => p.platform.length > 0);
+      return {
+        id: asString(entry.id, `post-${index + 1}`),
+        title: asString(entry.title, "未命名作品"),
+        publishedAt: asString(entry.publishedAt, ""),
+        duration: asOptionalString(entry.duration),
+        series: asOptionalString(entry.series),
+        cover: asOptionalString(entry.cover),
+        url: asOptionalString(entry.url),
+        takeaway: asOptionalString(entry.takeaway),
+        platforms,
+      };
+    });
+
+  const seriesEpisodes: StudioOpsSeriesEpisode[] = episodesRaw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry, index): StudioOpsSeriesEpisode => {
+      const status: StudioOpsSeriesEpisode["status"] =
+        entry.status === "published" || entry.status === "in_progress" || entry.status === "planned"
+          ? entry.status
+          : "planned";
+      return {
+        code: asString(entry.code, `EP${String(index + 1).padStart(2, "0")}`),
+        title: asString(entry.title, ""),
+        angle: asString(entry.angle, ""),
+        status,
+        postId: asOptionalString(entry.postId),
+      };
+    })
+    .filter((entry) => entry.title.length > 0);
+
+  const diagnostics: StudioOpsDiagnostic[] = diagnosticsRaw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+    .map((entry) => ({
+      tone: asTone(entry.tone),
+      metric: asString(entry.metric, ""),
+      insight: asString(entry.insight, ""),
+    }))
+    .filter((entry) => entry.insight.length > 0);
+
+  return {
+    schemaVersion: 1,
+    accountId: asString(obj.accountId, fallbackAccountId),
+    syncedAt: asString(obj.syncedAt, new Date().toISOString()),
+    history,
+    posts,
+    seriesName: asOptionalString(obj.seriesName),
+    ...(seriesEpisodes.length > 0 ? { seriesEpisodes } : {}),
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  };
 }
 
 function defaultState(): StudioOpsState {
@@ -236,19 +665,34 @@ function parseState(raw: unknown): StudioOpsState {
 
   const accounts: StudioOpsAccount[] = accountsRaw
     .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
-    .map((entry, index) => ({
-      id: asString(entry.id, `account-${index + 1}`),
-      name: asString(entry.name, "未命名账号"),
-      role: asString(entry.role, "自媒体账号"),
-      status: asString(entry.status, "规划中"),
-      tone: asTone(entry.tone),
-      platforms: asStringArray(entry.platforms),
-      followers: asOptionalString(entry.followers),
-      positioning: asString(entry.positioning, ""),
-      monetization: asOptionalString(entry.monetization),
-      nextAction: asOptionalString(entry.nextAction),
-      docPath: asOptionalString(entry.docPath),
-    }));
+    .map((entry, index) => {
+      const currentStatus = asStringArray(entry.currentStatus);
+      const problems = asStringArray(entry.problems);
+      const nextPlans = asStringArray(entry.nextPlans);
+      const handles = asHandles(entry.handles);
+      const platformSnapshots = asPlatformSnapshots(entry.platformSnapshots);
+      return {
+        id: asString(entry.id, `account-${index + 1}`),
+        name: asString(entry.name, "未命名账号"),
+        role: asString(entry.role, "自媒体账号"),
+        status: asString(entry.status, "规划中"),
+        tone: asTone(entry.tone),
+        platforms: asStringArray(entry.platforms),
+        avatar: asOptionalString(entry.avatar),
+        bio: asOptionalMultilineString(entry.bio),
+        ...(handles.length > 0 ? { handles } : {}),
+        ...(platformSnapshots.length > 0 ? { platformSnapshots } : {}),
+        followers: asOptionalString(entry.followers),
+        summary: asOptionalString(entry.summary),
+        positioning: asString(entry.positioning, ""),
+        monetization: asOptionalString(entry.monetization),
+        ...(currentStatus.length > 0 ? { currentStatus } : {}),
+        ...(problems.length > 0 ? { problems } : {}),
+        ...(nextPlans.length > 0 ? { nextPlans } : {}),
+        nextAction: asOptionalString(entry.nextAction),
+        docPath: asOptionalString(entry.docPath),
+      };
+    });
 
   return {
     schemaVersion: 1,
@@ -389,7 +833,7 @@ export function createStudioOpsCatalog(opsRootInput: string) {
     return docs.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
   }
 
-  async function getOverview(): Promise<StudioOpsOverview> {
+  async function getOverview(options?: { includeDocs?: boolean; includeAnalytics?: boolean }): Promise<StudioOpsOverview> {
     const safeRoot = await resolveSafeRoot();
     if (!safeRoot || !(await hasAnyContent(safeRoot))) {
       return {
@@ -429,8 +873,34 @@ export function createStudioOpsCatalog(opsRootInput: string) {
       }
     }
 
-    const documents = await scanMarkdownDocs(safeRoot);
-    return { available: true, state, todos, documents, issues };
+    const documents = options?.includeDocs === false ? [] : await scanMarkdownDocs(safeRoot);
+    let analyticsByAccount: Record<string, StudioOpsAccountAnalytics> | undefined;
+    if (options?.includeAnalytics && state.accounts.length > 0) {
+      const entries = await Promise.all(
+        state.accounts.map(async (account) => {
+          try {
+            const data = await readAccountAnalytics(account.id);
+            return data ? ([account.id, data] as const) : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const map: Record<string, StudioOpsAccountAnalytics> = {};
+      for (const entry of entries) {
+        if (entry) map[entry[0]] = entry[1];
+      }
+      analyticsByAccount = map;
+    }
+
+    return {
+      available: true,
+      state,
+      todos,
+      documents,
+      ...(analyticsByAccount ? { analyticsByAccount } : {}),
+      issues,
+    };
   }
 
   async function readDocument(requestedPath: string): Promise<StudioOpsDocumentDetail> {
@@ -527,11 +997,283 @@ export function createStudioOpsCatalog(opsRootInput: string) {
     return updatedItem;
   }
 
+  async function readAsset(requestedPath: string): Promise<{ content: Buffer; contentType: string; updatedAt: string }> {
+    const safeRoot = await resolveSafeRoot();
+    if (!safeRoot) {
+      throw new StudioOpsError("ops_unavailable", "运营管家本地数据目录尚未初始化。");
+    }
+    const normalized = normalizeRelativePath(requestedPath.trim());
+    const ext = extname(normalized).toLowerCase();
+    const contentType = IMAGE_CONTENT_TYPES[ext];
+    if (!normalized || normalized.includes("..") || !contentType) {
+      throw new StudioOpsError("invalid_path", "只允许读取 ops-workspace 内的图片资源。");
+    }
+    const segments = normalized.split("/");
+    if (segments.some((segment) => !segment || isIgnoredName(segment))) {
+      throw new StudioOpsError("invalid_path", "图片路径包含不支持的隐藏或非法片段。");
+    }
+
+    const targetPath = resolve(safeRoot, normalized);
+    if (!isInsideRoot(safeRoot, targetPath)) {
+      throw new StudioOpsError("invalid_path", "图片路径超出了 ops-workspace 目录范围。");
+    }
+
+    let fileStat;
+    try {
+      fileStat = await lstat(targetPath);
+    } catch {
+      throw new StudioOpsError("asset_not_found", `未找到图片：${normalized}`);
+    }
+    if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+      throw new StudioOpsError("asset_not_found", `图片不可读：${normalized}`);
+    }
+
+    const resolvedTarget = await realpath(targetPath);
+    if (!isInsideRoot(safeRoot, resolvedTarget)) {
+      throw new StudioOpsError("invalid_path", "图片真实路径超出了 ops-workspace 边界。");
+    }
+
+    const content = await readFile(resolvedTarget);
+    return {
+      content,
+      contentType,
+      updatedAt: fileStat.mtime.toISOString(),
+    };
+  }
+
+  async function updateAccountAvatar(
+    accountId: string,
+    bytes: Buffer,
+    rawContentType: string,
+  ): Promise<{ account: StudioOpsAccount; avatarPath: string }> {
+    const mimeType = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    const ext = CONTENT_TYPE_EXTENSIONS[mimeType];
+    if (!ext) {
+      throw new StudioOpsError("invalid_payload", "仅支持 PNG、JPEG、WebP 或 GIF 头像图片。");
+    }
+    if (bytes.length === 0 || bytes.length > MAX_AVATAR_BYTES) {
+      throw new StudioOpsError("invalid_payload", "头像文件为空或超过 10 MB 限制。");
+    }
+
+    const safeRoot = await resolveSafeRoot();
+    if (!safeRoot) {
+      throw new StudioOpsError("ops_unavailable", "运营管家本地数据目录尚未初始化。");
+    }
+
+    const statePath = join(safeRoot, "state.json");
+    let raw: Record<string, unknown>;
+    try {
+      const stat = await lstat(statePath);
+      if (!stat.isFile() || stat.isSymbolicLink()) {
+        throw new StudioOpsError("account_not_found", "state.json 不存在。");
+      }
+      const parsedRaw = JSON.parse(await readFile(statePath, "utf8"));
+      if (!parsedRaw || typeof parsedRaw !== "object") {
+        throw new StudioOpsError("invalid_data", "state.json 必须是 JSON 对象。");
+      }
+      raw = parsedRaw as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof StudioOpsError) throw error;
+      throw new StudioOpsError("invalid_data", "读取 state.json 失败，请检查文件格式。");
+    }
+
+    const parsed = parseState(raw);
+    const index = parsed.accounts.findIndex((item) => item.id === accountId);
+    if (index === -1) {
+      throw new StudioOpsError("account_not_found", `未找到账号：${accountId}`);
+    }
+
+    const safeSlug = accountId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || `account-${index + 1}`;
+    const avatarDir = join(safeRoot, "accounts", "avatars");
+    await mkdir(avatarDir, { recursive: true });
+    const fileName = `${safeSlug}${ext}`;
+    const targetPath = join(avatarDir, fileName);
+    const tempAvatarPath = join(avatarDir, `.${fileName}.${Date.now()}.tmp`);
+    await writeFile(tempAvatarPath, bytes);
+    await rename(tempAvatarPath, targetPath);
+
+    const avatarPath = `accounts/avatars/${fileName}`;
+    const now = new Date().toISOString();
+    const rawAccounts = Array.isArray(raw.accounts) ? raw.accounts : [];
+    const nextRawAccounts = rawAccounts.map((entry, entryIndex) => {
+      if (entryIndex === index && entry && typeof entry === "object") {
+        return { ...(entry as Record<string, unknown>), avatar: avatarPath };
+      }
+      return entry;
+    });
+    const nextRawState = {
+      ...raw,
+      updatedAt: now,
+      accounts: nextRawAccounts,
+    };
+
+    const tempStatePath = join(safeRoot, `.state.json.${Date.now()}.tmp`);
+    await writeFile(tempStatePath, `${JSON.stringify(nextRawState, null, 2)}\n`, "utf8");
+    await rename(tempStatePath, statePath);
+
+    const updatedAccount: StudioOpsAccount = {
+      ...parsed.accounts[index],
+      avatar: avatarPath,
+    };
+    return { account: updatedAccount, avatarPath };
+  }
+
+  async function readAccountAnalytics(accountId: string): Promise<StudioOpsAccountAnalytics | null> {
+    const safeRoot = await resolveSafeRoot();
+    if (!safeRoot) return null;
+    const safeSlug = accountId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!safeSlug) {
+      throw new StudioOpsError("invalid_path", "账号标识不合法。");
+    }
+    const targetPath = resolve(safeRoot, "accounts", `${safeSlug}-analytics.json`);
+    if (!isInsideRoot(safeRoot, targetPath)) {
+      throw new StudioOpsError("invalid_path", "分析文件路径越界。");
+    }
+    let fileStat;
+    try {
+      fileStat = await lstat(targetPath);
+    } catch {
+      return null;
+    }
+    if (!fileStat.isFile() || fileStat.isSymbolicLink()) return null;
+    const resolvedTarget = await realpath(targetPath);
+    if (!isInsideRoot(safeRoot, resolvedTarget)) {
+      throw new StudioOpsError("invalid_path", "分析文件真实路径越界。");
+    }
+    try {
+      const raw = JSON.parse(await readFile(resolvedTarget, "utf8"));
+      return parseAccountAnalytics(raw, accountId);
+    } catch (error) {
+      if (error instanceof StudioOpsError) throw error;
+      throw new StudioOpsError("invalid_data", "读取账号分析数据失败，请检查 JSON 格式。");
+    }
+  }
+
+  function parseDeckObject(raw: unknown, fallbackId: string, updatedAt: string): StudioOpsDeckDetail {
+    if (!raw || typeof raw !== "object") {
+      throw new StudioOpsError("invalid_data", "演示模板 JSON 必须是对象。");
+    }
+    const obj = raw as Record<string, unknown>;
+    const rawSlides = Array.isArray(obj.slides) ? obj.slides : [];
+    const slides: StudioOpsDeckSlide[] = rawSlides
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+      .map((entry, index) => {
+        const rawType = asString(entry.type, "cold-open") as StudioOpsDeckSlideType;
+        const type = VALID_SLIDE_TYPES.has(rawType) ? rawType : "cold-open";
+        const duration = typeof entry.durationSec === "number" && Number.isFinite(entry.durationSec) && entry.durationSec > 0
+          ? entry.durationSec
+          : undefined;
+        return {
+          ...(entry as unknown as StudioOpsDeckSlide),
+          id: asString(entry.id, `slide-${index + 1}`),
+          type,
+          durationSec: duration,
+        };
+      });
+
+    const aspectRaw = asString(obj.aspectRatio, "9:16") as StudioOpsDeckAspect;
+    const aspectRatio = VALID_ASPECTS.has(aspectRaw) ? aspectRaw : "9:16";
+    const estimatedSeconds = slides.reduce((sum, slide) => sum + (slide.durationSec ?? 10), 0);
+
+    return {
+      id: asString(obj.id, fallbackId),
+      episode: asString(obj.episode, "EP01"),
+      title: asString(obj.title, fallbackId),
+      subtitle: asOptionalString(obj.subtitle),
+      seriesName: asOptionalString(obj.seriesName),
+      authorHandle: asOptionalString(obj.authorHandle),
+      aspectRatio,
+      slideCount: slides.length,
+      estimatedSeconds,
+      updatedAt: asString(obj.updatedAt, updatedAt),
+      slides,
+    };
+  }
+
+  async function listDecks(): Promise<{ available: boolean; decks: StudioOpsDeckSummary[] }> {
+    const safeRoot = await resolveSafeRoot();
+    if (!safeRoot) return { available: false, decks: [] };
+    const decksDir = join(safeRoot, "decks");
+    let entries;
+    try {
+      const dirStat = await lstat(decksDir);
+      if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) return { available: true, decks: [] };
+      entries = await readdir(decksDir, { withFileTypes: true });
+    } catch {
+      return { available: true, decks: [] };
+    }
+
+    const decks: StudioOpsDeckSummary[] = [];
+    for (const entry of entries) {
+      if (isIgnoredName(entry.name) || entry.isSymbolicLink() || !entry.isFile()) continue;
+      if (extname(entry.name).toLowerCase() !== ".json") continue;
+      const fullPath = join(decksDir, entry.name);
+      try {
+        const resolvedFile = await realpath(fullPath);
+        if (!isInsideRoot(safeRoot, resolvedFile)) continue;
+        const fileStat = await lstat(fullPath);
+        const parsed = parseDeckObject(
+          JSON.parse(await readFile(resolvedFile, "utf8")),
+          basename(entry.name, ".json"),
+          fileStat.mtime.toISOString(),
+        );
+        const { slides: _slides, ...summary } = parsed;
+        decks.push(summary);
+      } catch {
+        // Skip invalid deck JSON rather than breaking the listing.
+      }
+    }
+    return {
+      available: true,
+      decks: decks.sort((a, b) => a.episode.localeCompare(b.episode, "zh-CN") || a.id.localeCompare(b.id, "zh-CN")),
+    };
+  }
+
+  async function readDeck(deckId: string): Promise<StudioOpsDeckDetail> {
+    const safeRoot = await resolveSafeRoot();
+    if (!safeRoot) {
+      throw new StudioOpsError("ops_unavailable", "运营管家本地数据目录尚未初始化。");
+    }
+    const cleanId = deckId.trim();
+    if (!cleanId || !/^[a-zA-Z0-9_-]+$/.test(cleanId)) {
+      throw new StudioOpsError("invalid_path", "演示模板 ID 包含非法字符。");
+    }
+    const targetPath = resolve(safeRoot, "decks", `${cleanId}.json`);
+    if (!isInsideRoot(safeRoot, targetPath)) {
+      throw new StudioOpsError("invalid_path", "演示模板路径超出了 ops-workspace 范围。");
+    }
+    let fileStat;
+    try {
+      fileStat = await lstat(targetPath);
+    } catch {
+      throw new StudioOpsError("deck_not_found", `未找到演示模板：${cleanId}`);
+    }
+    if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+      throw new StudioOpsError("deck_not_found", `演示模板不可读：${cleanId}`);
+    }
+    const resolvedTarget = await realpath(targetPath);
+    if (!isInsideRoot(safeRoot, resolvedTarget)) {
+      throw new StudioOpsError("invalid_path", "演示模板真实路径超出了 ops-workspace 边界。");
+    }
+    let raw;
+    try {
+      raw = JSON.parse(await readFile(resolvedTarget, "utf8"));
+    } catch {
+      throw new StudioOpsError("invalid_data", `演示模板 JSON 格式错误：${cleanId}`);
+    }
+    return parseDeckObject(raw, cleanId, fileStat.mtime.toISOString());
+  }
+
   return {
     opsRoot,
     getStatus,
     getOverview,
     readDocument,
+    readAsset,
+    readAccountAnalytics,
     updateTodoStatus,
+    updateAccountAvatar,
+    listDecks,
+    readDeck,
   };
 }

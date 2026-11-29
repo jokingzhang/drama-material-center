@@ -1,5 +1,6 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { createStudioOpsCatalog, StudioOpsError, type StudioOpsTodoStatus } from "./studioOpsCatalog.ts";
 
@@ -34,6 +35,20 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   }
 }
 
+async function readBinaryBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buffer.length;
+    if (totalBytes > maxBytes) {
+      throw new StudioOpsError("invalid_payload", "上传文件超过大小限制。");
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
 function attachStudioOpsMiddleware(server: ViteDevServer | PreviewServer, opsRoot: string) {
   const catalog = createStudioOpsCatalog(opsRoot);
 
@@ -52,13 +67,64 @@ function attachStudioOpsMiddleware(server: ViteDevServer | PreviewServer, opsRoo
       }
 
       if (request.method === "GET" && url.pathname === "/api/studio-ops/overview") {
-        sendJson(response, 200, await catalog.getOverview());
+        const includeDocs = url.searchParams.get("lite") !== "1";
+        const includeAnalytics = url.searchParams.get("includeAnalytics") === "1";
+        sendJson(response, 200, await catalog.getOverview({ includeDocs, includeAnalytics }));
         return;
       }
 
       if (request.method === "GET" && url.pathname === "/api/studio-ops/doc") {
         const docPath = url.searchParams.get("path") ?? "";
         sendJson(response, 200, await catalog.readDocument(docPath));
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/studio-ops/decks") {
+        sendJson(response, 200, await catalog.listDecks());
+        return;
+      }
+
+      const deckMatch = url.pathname.match(/^\/api\/studio-ops\/decks\/([^/]+)$/);
+      if (request.method === "GET" && deckMatch) {
+        const deckId = decodeURIComponent(deckMatch[1]);
+        sendJson(response, 200, await catalog.readDeck(deckId));
+        return;
+      }
+
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/api/studio-ops/asset") {
+        const assetPath = url.searchParams.get("path") ?? "";
+        const asset = await catalog.readAsset(assetPath);
+        const etag = `W/"${asset.content.length}-${asset.updatedAt}"`;
+        if (request.headers["if-none-match"] === etag) {
+          response.statusCode = 304;
+          response.setHeader("ETag", etag);
+          response.setHeader("Cache-Control", "private, max-age=86400");
+          response.end();
+          return;
+        }
+        response.statusCode = 200;
+        response.setHeader("Content-Type", asset.contentType);
+        response.setHeader("ETag", etag);
+        response.setHeader("Cache-Control", "private, max-age=86400");
+        response.end(request.method === "HEAD" ? undefined : asset.content);
+        return;
+      }
+
+      const avatarMatch = url.pathname.match(/^\/api\/studio-ops\/accounts\/([^/]+)\/avatar$/);
+      if (request.method === "POST" && avatarMatch) {
+        const accountId = decodeURIComponent(avatarMatch[1]);
+        const contentType = typeof request.headers["content-type"] === "string" ? request.headers["content-type"] : "";
+        const body = await readBinaryBody(request, 10 * 1024 * 1024);
+        const result = await catalog.updateAccountAvatar(accountId, body, contentType);
+        sendJson(response, 200, result);
+        return;
+      }
+
+      const analyticsMatch = url.pathname.match(/^\/api\/studio-ops\/accounts\/([^/]+)\/analytics$/);
+      if (request.method === "GET" && analyticsMatch) {
+        const accountId = decodeURIComponent(analyticsMatch[1]);
+        const analytics = await catalog.readAccountAnalytics(accountId);
+        sendJson(response, 200, { analytics });
         return;
       }
 
@@ -74,11 +140,33 @@ function attachStudioOpsMiddleware(server: ViteDevServer | PreviewServer, opsRoo
         return;
       }
 
+      if (request.method === "POST" && url.pathname === "/api/studio-ops/render-output") {
+        const dirSlug = url.searchParams.get("dir") ?? "";
+        const fileName = url.searchParams.get("name") ?? "";
+        if (!/^[a-z0-9-]+$/i.test(dirSlug) || !/^[a-z0-9_-]+\.(webm|mp4|png)$/i.test(fileName)) {
+          throw new StudioOpsError("invalid_path", "渲染输出路径参数不合法。");
+        }
+        const body = await readBinaryBody(request, 160 * 1024 * 1024);
+        const outDir = resolve(opsRoot, "content", dirSlug, "stingers");
+        if (!outDir.startsWith(resolve(opsRoot, "content"))) {
+          throw new StudioOpsError("invalid_path", "渲染输出路径越界。");
+        }
+        await mkdir(outDir, { recursive: true });
+        const outPath = join(outDir, fileName);
+        await writeFile(outPath, body);
+        sendJson(response, 200, { ok: true, path: outPath, bytes: body.length });
+        return;
+      }
+
       sendJson(response, 404, { error: "接口不存在" });
     } catch (error) {
       if (error instanceof StudioOpsError) {
         const status =
-          error.code === "doc_not_found" || error.code === "todo_not_found"
+          error.code === "doc_not_found" ||
+          error.code === "deck_not_found" ||
+          error.code === "asset_not_found" ||
+          error.code === "account_not_found" ||
+          error.code === "todo_not_found"
             ? 404
             : error.code === "ops_unavailable"
               ? 404

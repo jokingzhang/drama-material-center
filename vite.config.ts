@@ -25,6 +25,15 @@ export default defineConfig(({ mode }) => {
       host: "127.0.0.1",
       port: 4373,
       strictPort: true,
+      watch: {
+        ignored: [
+          "**/workspace/**",
+          "**/ops-workspace/**",
+          "**/weekly-radar/**",
+          "**/dist/**",
+          "**/.qa/**",
+        ],
+      },
     },
     preview: {
       host: "127.0.0.1",

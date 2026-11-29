@@ -1,10 +1,42 @@
 import type { CreateProjectInput, MaterialResponse, MaterialTextSearchResponse, ProjectSummary, ProjectsResponse } from "../types";
 import { responseError } from "./http";
 
+const PROJECTS_CACHE_KEY = "dmc:projects:v1";
+let projectsMemoryCache: ProjectSummary[] | undefined;
+
+export function peekProjectsCache(): ProjectSummary[] {
+  if (projectsMemoryCache) return projectsMemoryCache;
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PROJECTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ProjectSummary[];
+    if (Array.isArray(parsed)) {
+      projectsMemoryCache = parsed;
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read failures.
+  }
+  return [];
+}
+
+function writeProjectsCache(projects: ProjectSummary[]) {
+  projectsMemoryCache = projects;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PROJECTS_CACHE_KEY, JSON.stringify(projects));
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
 export async function getProjects() {
   const response = await fetch("/api/projects", { cache: "no-store" });
   if (!response.ok) throw await responseError(response, "无法读取本地项目列表。");
-  return response.json() as Promise<ProjectsResponse>;
+  const payload = await response.json() as ProjectsResponse;
+  writeProjectsCache(payload.projects);
+  return payload;
 }
 
 export async function createProject(input: CreateProjectInput) {
@@ -14,7 +46,9 @@ export async function createProject(input: CreateProjectInput) {
     body: JSON.stringify(input),
   });
   if (!response.ok) throw await responseError(response, "无法创建项目。");
-  return (await response.json() as { project: ProjectSummary }).project;
+  const project = (await response.json() as { project: ProjectSummary }).project;
+  projectsMemoryCache = undefined;
+  return project;
 }
 
 export async function uploadProjectCover(projectId: string, file: File) {
@@ -29,7 +63,9 @@ export async function uploadProjectCover(projectId: string, file: File) {
     body: file,
   });
   if (!response.ok) throw await responseError(response, "无法保存项目封面。");
-  return (await response.json() as { project: ProjectSummary }).project;
+  const project = (await response.json() as { project: ProjectSummary }).project;
+  projectsMemoryCache = undefined;
+  return project;
 }
 
 export async function getMaterials(projectId: string) {
