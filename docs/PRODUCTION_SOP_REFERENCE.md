@@ -19,6 +19,7 @@
 | 四类资产（角色/16:9场景/道具/LibTV固定音色）补齐闭环 | [ai-director Stage 3 资产闭环](../.agents/skills/ai-director/references/stage3-asset-pipeline.md) | 复用已有合格资产，不先批量补图再找用途 |
 | 新人物外形、脸型区分、新造型或标准图一致性 | [人物外形设计](../.agents/skills/character-visual-designer/SKILL.md) | 换装保留已确认身份，不默认追加定妆照或多套候选图 |
 | 新女性角色从图库选脸或指定 RuiC 人像 ID | [女性角色图库选型](../.agents/skills/ruic-character-reference/SKILL.md)，衔接人物外形设计 | 元数据筛选后实际看图；只导入选中原图，不重挑已接受身份 |
+| 场景空间判档、俯视先行确认与前置全视角机位图 | [场景空间设计](../.agents/skills/scene-spatial-design/SKILL.md)，衔接 `ai-director` Stage 2/3 | 俯视布局图仅用于确认、Agent 推理与辅助出图，不喂给视频模型；未过俯视确认前不批量出机位图 |
 | 整场配乐进出、混音与复杂跨镜音轨 | [声音与配乐设计](../.agents/skills/sound-music-director/SKILL.md) | 不逐节点随机配乐，默认通过 LibTV 补齐缺失固定音色 |
 | 快速试机位、走位、节拍或白模平替 | [像素白模预演](../.agents/skills/pixel-previs/SKILL.md) | 内部预演不自动作为模型输入 |
 | 检查真实三维边界、接触或道具几何 | [Blender 白模](../.agents/skills/blender/SKILL.md) | 只做必要局部，不给普通对白配白模，不做四肢精修 |

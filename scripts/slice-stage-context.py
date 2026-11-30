@@ -28,6 +28,7 @@ STAGE_FILES: dict[str, list[str]] = {
     ],
     "S3": [
         ".agents/skills/ai-director/references/stage3-asset-pipeline.md",
+        ".agents/skills/scene-spatial-design/SKILL.md",
     ],
     "S4": [
         ".agents/skills/ai-director/references/shot-block-format.md",

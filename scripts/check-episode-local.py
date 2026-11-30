@@ -34,7 +34,10 @@ AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
 
 UNSUPPORTED_PROMPT_FIELDS = ("promptFile", "file", "prompt_path", "bodyFile")
-BLOCKING_NAME_RE = re.compile(r"(blocking[-_ ]?camera|俯视站位|镜头调度图)", re.IGNORECASE)
+BLOCKING_NAME_RE = re.compile(
+    r"(blocking[-_ ]?camera|layout[-_ ]?top|floorplan|topology|俯视站位|镜头调度图|俯视布局图|户型平面图|拓扑图)",
+    re.IGNORECASE,
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -145,7 +148,7 @@ def pick_reference_token(ref: dict[str, Any], body: str) -> str | None:
 
 def is_blocking_reference(ref: dict[str, Any], binding: dict[str, Any] | None) -> bool:
     roles = {str(ref.get("role") or ""), str((binding or {}).get("role") or "")}
-    if "blocking-camera-reference" in roles:
+    if roles.intersection({"blocking-camera-reference", "scene-layout-internal"}):
         return True
     for candidate in (
         ref.get("path"),
@@ -555,11 +558,12 @@ def validate_episode(
                 add_error("UNSUPPORTED_MEDIA_KIND", f"{tok} ({aid}) 文件类型暂不支持媒体预览。", uid)
                 continue
 
-            # Check blocking/camera diagram misuse (director-internal by default)
+            # Check blocking/camera diagram or internal top-down layout misuse (director-internal by default)
             if is_blocking_reference(ref, binding):
                 msg = (
-                    f"{tok} ({ref_lib_rel}) 是站位/运镜调度图。按最新 SOP，调度图仅用于导演内部理解与排演，"
-                    "生成视频时不需要绑定到视频参考素材（如确属用户特批例外，可传 --allow-blocking-binding）。"
+                    f"{tok} ({ref_lib_rel}) 是站位/运镜调度图或俯视布局图（scene-layout-internal）。按最新 SOP，"
+                    "俯视图/调度图仅用于人类确认、Agent 空间推理与辅助出机位图，生成视频时不需要绑定到视频参考素材"
+                    "（如确属用户特批例外，可传 --allow-blocking-binding）。"
                 )
                 if allow_blocking_binding:
                     add_warning("BLOCKING_DIAGRAM_BOUND", msg, uid)

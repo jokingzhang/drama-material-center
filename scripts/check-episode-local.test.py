@@ -31,6 +31,7 @@ class CheckEpisodeLocalTests(unittest.TestCase):
         bare_path_in_prompt: bool = False,
         wrong_asset_id: bool = False,
         include_blocking: bool = False,
+        include_layout_top: bool = False,
         unit_count: int = 1,
         single_bg_all_units: bool = False,
         multi_bg_in_unit: bool = False,
@@ -51,6 +52,11 @@ class CheckEpisodeLocalTests(unittest.TestCase):
         blocking_bytes = b"fake-png-blocking"
         blocking_path.write_bytes(blocking_bytes)
         blocking_hash = sha256_bytes(blocking_bytes)
+
+        layout_path = project / "library/图片/场景/LOC-HALL/LOC-HALL-LAYOUT-TOP-v01.png"
+        layout_bytes = b"fake-png-layout-top"
+        layout_path.write_bytes(layout_bytes)
+        layout_hash = sha256_bytes(layout_bytes)
 
         bg_entries: list[tuple[str, str, str]] = []
         bg_needed = 1 if single_bg_all_units else max(unit_count, 2 if multi_bg_in_unit else 1)
@@ -76,6 +82,14 @@ class CheckEpisodeLocalTests(unittest.TestCase):
                 "path": "library/图片/参考/DEMO-EP01-U01-BLOCKING-CAMERA-v01.png",
                 "sha256": blocking_hash,
                 "status": "DRAFT",
+            },
+            {
+                "assetId": "ASSET-LAYOUT-TOP-001",
+                "materialType": "image.scene",
+                "role": "scene-layout-internal",
+                "path": "library/图片/场景/LOC-HALL/LOC-HALL-LAYOUT-TOP-v01.png",
+                "sha256": layout_hash,
+                "status": "ACCEPTED",
             },
         ]
         for aid, rel, h in bg_entries:
@@ -159,6 +173,22 @@ class CheckEpisodeLocalTests(unittest.TestCase):
                         "logicalReference": f"{{{{Mixed {next_mixed}}}}}",
                     }
                 )
+                next_mixed += 1
+
+            if include_layout_top and idx == 1:
+                lines.append(f"- {{{{Mixed {next_mixed}}}}}｜俯视布局图｜镜头1｜空间布局")
+                ref_assets.append(
+                    {
+                        "assetId": "ASSET-LAYOUT-TOP-001",
+                        "path": "library/图片/场景/LOC-HALL/LOC-HALL-LAYOUT-TOP-v01.png",
+                        "category": "环境",
+                        "role": "scene-layout-internal",
+                        "materialType": "image.scene",
+                        "sha256": layout_hash,
+                        "logicalReference": f"{{{{Mixed {next_mixed}}}}}",
+                    }
+                )
+                next_mixed += 1
 
             prompt_text = "\n".join(lines) + "\n"
             prompt_file.write_text(prompt_text, encoding="utf-8")
@@ -255,6 +285,17 @@ class CheckEpisodeLocalTests(unittest.TestCase):
     def test_blocking_diagram_blocked_by_default_and_allowed_with_flag(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             project = self._build_fixture(Path(td), include_blocking=True)
+            res_default = MOD.validate_episode(project, "EP01", allow_blocking_binding=False)
+            self.assertFalse(res_default["ok"])
+            self.assertIn("BLOCKING_DIAGRAM_BOUND", {e["code"] for e in res_default["errors"]})
+
+            res_allowed = MOD.validate_episode(project, "EP01", allow_blocking_binding=True)
+            self.assertTrue(res_allowed["ok"])
+            self.assertIn("BLOCKING_DIAGRAM_BOUND", {w["code"] for w in res_allowed["warnings"]})
+
+    def test_scene_layout_internal_blocked_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            project = self._build_fixture(Path(td), include_layout_top=True)
             res_default = MOD.validate_episode(project, "EP01", allow_blocking_binding=False)
             self.assertFalse(res_default["ok"])
             self.assertIn("BLOCKING_DIAGRAM_BOUND", {e["code"] for e in res_default["errors"]})
