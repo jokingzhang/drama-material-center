@@ -139,6 +139,18 @@ describe("project story catalog", () => {
     expect(story.episodes.map((episode) => episode.id)).toEqual(["EP01", "EP02"]);
   });
 
+  it("returns empty personality tags for characters without that field", async () => {
+    const root = await seedStoryProject();
+    const indexPath = join(root, "story-demo", "production", "story-index.v1.json");
+    const index = JSON.parse(await readFile(indexPath, "utf8"));
+    index.characters.push({ id: "CHAR-002", name: "新角色", kind: "human", storyRole: "配角" });
+    await writeFile(indexPath, JSON.stringify(index));
+
+    const story = await createProjectStoryCatalog(root).readProjectStory("story-demo");
+
+    expect(story.characters.map(({ personality }) => personality)).toEqual([["果断"], []]);
+  });
+
   it("evaluates every candidate deterministically and blocks broken explicit bindings", async () => {
     const root = await seedStoryProject();
     const projectRoot = join(root, "story-demo");

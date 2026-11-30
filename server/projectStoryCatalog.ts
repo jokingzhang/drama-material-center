@@ -68,7 +68,7 @@ interface RawCharacter {
   kind: "human" | "creature" | "other";
   storyRole: string;
   oneLineSetting: string;
-  personality: string[];
+  personality?: string[];
   biography: string;
   defaultLookId?: string;
   cardImageAssetId?: string;
@@ -1168,7 +1168,7 @@ export function createProjectStoryCatalog(workspaceRoot: string) {
         kind: character.kind,
         storyRole: character.storyRole,
         oneLineSetting: character.oneLineSetting,
-        personality: character.personality,
+        personality: character.personality ?? [],
         biography: character.biography,
         ...(character.defaultLookId ? { defaultLookId: character.defaultLookId } : {}),
         ...(rawCardImage && cardMatchesCharacter && !linkedCardImage?.bindingState
