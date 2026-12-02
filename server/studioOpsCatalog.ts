@@ -109,6 +109,7 @@ export interface StudioOpsTodo {
   id: string;
   title: string;
   detail?: string;
+  docPath?: string;
   category?: string;
   color?: StudioOpsColor;
   bucket: StudioOpsTodoBucket;
@@ -718,6 +719,7 @@ function parseTodos(raw: unknown): StudioOpsTodosFile {
       id: asString(entry.id, `todo-${index + 1}`),
       title: asString(entry.title, "未命名事项"),
       detail: asOptionalString(entry.detail),
+      docPath: asOptionalString(entry.docPath),
       category: asOptionalString(entry.category),
       color: asColor(entry.color),
       bucket: asBucket(entry.bucket),

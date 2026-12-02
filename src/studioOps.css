@@ -958,10 +958,244 @@
   filter: brightness(1.06);
 }
 
+.ops-todo-item.is-clickable .ops-todo-body {
+  cursor: pointer;
+  border-radius: 8px;
+  outline: none;
+}
+
+.ops-todo-item.is-clickable .ops-todo-body:focus-visible {
+  box-shadow: 0 0 0 2px var(--ops-accent-border);
+}
+
+.ops-todo-item.is-clickable:hover .ops-todo-title {
+  color: var(--ops-accent-fg);
+}
+
+.ops-todo-item.is-selected {
+  background: var(--ops-accent-soft);
+}
+
+.ops-todo-detail.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .ops-link-chip.is-project {
   color: var(--ops-purple);
   background: var(--ops-purple-soft);
   border-color: color-mix(in srgb, var(--ops-purple) 30%, transparent);
+}
+
+.ops-link-chip.is-doc {
+  color: var(--ops-green);
+  background: var(--ops-green-soft);
+  border-color: color-mix(in srgb, var(--ops-green) 32%, transparent);
+  cursor: pointer;
+}
+
+/* ============================================================================
+   TODO Detail Slide-Over Drawer
+   ============================================================================ */
+
+.ops-todo-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(7, 10, 17, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: ops-drawer-fade 180ms ease both;
+}
+
+.ops-todo-drawer {
+  width: min(1040px, 94vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--ops-panel);
+  border-left: 1px solid var(--ops-border-strong);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.28);
+  animation: ops-drawer-slide 240ms var(--ops-ease-out) both;
+}
+
+:root[data-theme="dark"] .ops-todo-drawer {
+  background: #0d121d;
+  box-shadow: -24px 0 70px rgba(0, 0, 0, 0.62);
+}
+
+.ops-todo-drawer-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 28px;
+  border-bottom: 1px solid var(--ops-border);
+  background: var(--ops-inset);
+}
+
+.ops-todo-drawer-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ops-todo-drawer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.ops-drawer-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ops-accent-border);
+  background: var(--ops-accent-soft);
+  color: var(--ops-accent-fg);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: filter 150ms ease, background 150ms ease;
+}
+
+.ops-drawer-toggle-btn:hover {
+  filter: brightness(1.06);
+}
+
+.ops-drawer-toggle-btn.is-done {
+  border-color: color-mix(in srgb, var(--ops-green) 36%, transparent);
+  background: var(--ops-green-soft);
+  color: var(--ops-green);
+}
+
+.ops-drawer-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--ops-border);
+  background: var(--ops-panel);
+  color: var(--ops-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.ops-drawer-close-btn:hover {
+  background: var(--ops-inset-hover);
+  color: var(--ops-ink);
+}
+
+.ops-todo-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 32px 44px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.ops-todo-drawer-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 740;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: var(--ops-ink);
+}
+
+.ops-todo-drawer-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ops-drawer-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ops-muted);
+  background: var(--ops-inset);
+  border: 1px solid var(--ops-border);
+}
+
+.ops-drawer-doc-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--ops-faint);
+  background: var(--ops-inset);
+  border: 1px solid var(--ops-border-subtle);
+}
+
+.ops-todo-drawer-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ops-drawer-tag {
+  font-size: 11.5px;
+  color: var(--ops-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ops-inset);
+  border: 1px solid var(--ops-border-subtle);
+}
+
+.ops-todo-drawer-summary {
+  display: grid;
+  gap: 7px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--ops-inset);
+  border: 1px solid var(--ops-border);
+}
+
+.ops-todo-drawer-summary-text {
+  font-size: 13.4px;
+  line-height: 1.68;
+  color: var(--ops-ink-soft);
+  white-space: pre-line;
+}
+
+.ops-todo-drawer-doc {
+  padding-top: 6px;
+  border-top: 1px solid var(--ops-border);
+}
+
+@keyframes ops-drawer-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ops-drawer-slide {
+  from { transform: translateX(28px); opacity: 0.92; }
+  to { transform: translateX(0); opacity: 1; }
 }
 
 /* ============================================================================

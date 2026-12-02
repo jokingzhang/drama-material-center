@@ -184,6 +184,11 @@ export function StudioOpsPage() {
   const [slotFilter, setSlotFilter] = useState<StudioOpsTodoTimeSlot | "all">("all");
   const [doneDrawerOpen, setDoneDrawerOpen] = useState(false);
 
+  const [selectedTodoId, setSelectedTodoId] = useState<string>("");
+  const [todoDrawerDoc, setTodoDrawerDoc] = useState<StudioOpsDocumentDetail | null>(null);
+  const [todoDrawerLoading, setTodoDrawerLoading] = useState(false);
+  const [todoDrawerError, setTodoDrawerError] = useState("");
+
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveDoc, setArchiveDoc] = useState<StudioOpsDocumentDetail | null>(null);
   const [archiveLoading, setArchiveLoading] = useState(false);
@@ -368,6 +373,61 @@ export function StudioOpsPage() {
     return { account: overview.state.accounts[index], index };
   }, [overview?.state.accounts, selectedAccountId]);
 
+  const selectedTodo = useMemo(() => {
+    if (!selectedTodoId || !overview?.todos.items.length) return null;
+    return overview.todos.items.find((candidate) => candidate.id === selectedTodoId) ?? null;
+  }, [overview?.todos.items, selectedTodoId]);
+
+  useEffect(() => {
+    if (activeTab !== "todos" && selectedTodoId) {
+      setSelectedTodoId("");
+    }
+  }, [activeTab, selectedTodoId]);
+
+  useEffect(() => {
+    if (!selectedTodo) {
+      setTodoDrawerDoc(null);
+      setTodoDrawerLoading(false);
+      setTodoDrawerError("");
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedTodoId("");
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedTodo]);
+
+  useEffect(() => {
+    const docPath = selectedTodo?.docPath;
+    if (!docPath || !overview?.available) {
+      setTodoDrawerDoc(null);
+      setTodoDrawerLoading(false);
+      setTodoDrawerError("");
+      return;
+    }
+    const controller = new AbortController();
+    setTodoDrawerDoc(null);
+    setTodoDrawerLoading(true);
+    setTodoDrawerError("");
+    getStudioOpsDocument(docPath, controller.signal)
+      .then((detail) => {
+        if (!controller.signal.aborted) setTodoDrawerDoc(detail);
+      })
+      .catch((reason) => {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (!controller.signal.aborted) {
+          setTodoDrawerError(reason instanceof Error ? reason.message : "读取配套详细方案失败");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTodoDrawerLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedTodo?.docPath, overview?.available, overview?.todos.updatedAt]);
+
   useEffect(() => {
     const docPath = selectedAccountEntry?.account.docPath;
     if (!archiveOpen || !docPath || !overview?.available) {
@@ -540,6 +600,8 @@ export function StudioOpsPage() {
 
   function renderTodoItem(item: StudioOpsTodo, index: number, options?: { showAccountLink?: boolean }) {
     const isDone = item.status === "done";
+    const isSelected = selectedTodoId === item.id;
+    const hasDoc = Boolean(item.docPath);
     const color = resolveTodoColor(item);
     const categoryLabel = item.category || "未分类";
     const countdown = !isDone ? formatDaysUntil(item.dueDate) : undefined;
@@ -549,9 +611,11 @@ export function StudioOpsPage() {
       ...(item.tags ?? []),
     ].filter((value): value is string => Boolean(value));
 
+    const openDrawer = () => setSelectedTodoId(item.id);
+
     return (
       <li
-        className={`ops-todo-item ops-cat-${color}${isDone ? " is-done" : ""}`}
+        className={`ops-todo-item ops-cat-${color} is-clickable${isDone ? " is-done" : ""}${isSelected ? " is-selected" : ""}`}
         style={staggerStyle(Math.min(index, 8))}
         key={item.id}
       >
@@ -565,7 +629,19 @@ export function StudioOpsPage() {
         >
           <Check size={13} strokeWidth={3} />
         </button>
-        <div className="ops-todo-body">
+        <div
+          className="ops-todo-body"
+          role="button"
+          tabIndex={0}
+          aria-label={`查看待办详情：${item.title}`}
+          onClick={openDrawer}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              openDrawer();
+            }
+          }}
+        >
           <div className="ops-todo-head">
             <span className={`ops-cat-indicator ops-cat-${color}`}>
               <span className="ops-cat-dot" aria-hidden="true" />
@@ -585,13 +661,23 @@ export function StudioOpsPage() {
               </span>
             )}
           </div>
-          {item.detail && <p className="ops-todo-detail">{item.detail}</p>}
-          {(secondaryTags.length > 0 || linkedAccount || item.workspaceProjectId) && (
+          {item.detail && <p className={`ops-todo-detail${hasDoc ? " is-clamped" : ""}`}>{item.detail}</p>}
+          {(secondaryTags.length > 0 || linkedAccount || item.workspaceProjectId || hasDoc) && (
             <div className="ops-todo-meta">
               {secondaryTags.length > 0 && (
                 <span className="ops-todo-meta-text">{secondaryTags.join(" · ")}</span>
               )}
-              <div className="ops-todo-links">
+              <div className="ops-todo-links" onClick={(event) => event.stopPropagation()}>
+                {hasDoc && (
+                  <button
+                    type="button"
+                    className="ops-link-chip is-doc"
+                    onClick={openDrawer}
+                  >
+                    <FileText size={11} />
+                    完整方案
+                  </button>
+                )}
                 {linkedAccount && item.accountId && (
                   <Link className="ops-link-chip" to={studioOpsAccountPath(item.accountId)}>
                     @{linkedAccount}
@@ -1294,6 +1380,149 @@ export function StudioOpsPage() {
           )}
         </div>
       </main>
+
+      {selectedTodo && (() => {
+        const isDone = selectedTodo.status === "done";
+        const color = resolveTodoColor(selectedTodo);
+        const bucketInfo = BUCKET_META.find((b) => b.key === selectedTodo.bucket);
+        const countdown = !isDone ? formatDaysUntil(selectedTodo.dueDate) : undefined;
+        const linkedAccount = selectedTodo.accountId ? accountNames.get(selectedTodo.accountId) : undefined;
+
+        return (
+          <div
+            className="ops-todo-drawer-backdrop"
+            role="presentation"
+            onClick={() => setSelectedTodoId("")}
+          >
+            <aside
+              className="ops-todo-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ops-todo-drawer-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <header className="ops-todo-drawer-header">
+                <div className="ops-todo-drawer-header-left">
+                  <span className={`ops-cat-indicator ops-cat-${color}`}>
+                    <span className="ops-cat-dot" aria-hidden="true" />
+                    {selectedTodo.category || "未分类"}
+                  </span>
+                  {bucketInfo && (
+                    <span className="ops-drawer-meta-pill">{bucketInfo.label}</span>
+                  )}
+                  {selectedTodo.status === "in_progress" && (
+                    <span className="ops-status-pill ops-tone-info">
+                      <span className="ops-pulse-dot" aria-hidden="true" />
+                      进行中
+                    </span>
+                  )}
+                  {isDone && (
+                    <span className="ops-status-pill ops-tone-success">已完成</span>
+                  )}
+                  {countdown && (
+                    <span className={`ops-status-pill ${countdown.overdue ? "ops-tone-danger" : "ops-tone-warning"}`}>
+                      <CalendarClock size={11} />
+                      {selectedTodo.dueDate} · {countdown.label}
+                    </span>
+                  )}
+                </div>
+                <div className="ops-todo-drawer-header-actions">
+                  <button
+                    type="button"
+                    className={`ops-drawer-toggle-btn${isDone ? " is-done" : ""}`}
+                    disabled={savingTodoId === selectedTodo.id}
+                    onClick={() => void toggleTodo(selectedTodo)}
+                  >
+                    <Check size={13} strokeWidth={2.6} />
+                    {isDone ? "恢复待办" : "标记完成"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ops-drawer-close-btn"
+                    aria-label="关闭待办详情抽屉"
+                    onClick={() => setSelectedTodoId("")}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </header>
+
+              <div className="ops-todo-drawer-body">
+                <h2 id="ops-todo-drawer-title" className="ops-todo-drawer-title">
+                  {selectedTodo.title}
+                </h2>
+
+                <div className="ops-todo-drawer-meta-row">
+                  {selectedTodo.timeSlot && (
+                    <span className="ops-drawer-meta-pill">
+                      {selectedTodo.timeSlot === "fragment" ? <Coffee size={11} /> : <Clock3 size={11} />}
+                      {TIME_SLOT_LABELS[selectedTodo.timeSlot]}
+                    </span>
+                  )}
+                  {linkedAccount && selectedTodo.accountId && (
+                    <Link
+                      className="ops-link-chip"
+                      to={studioOpsAccountPath(selectedTodo.accountId)}
+                      onClick={() => setSelectedTodoId("")}
+                    >
+                      @{linkedAccount}
+                    </Link>
+                  )}
+                  {selectedTodo.workspaceProjectId && (
+                    <Link
+                      className="ops-link-chip is-project"
+                      to={projectStoryOverviewPath(selectedTodo.workspaceProjectId)}
+                      onClick={() => setSelectedTodoId("")}
+                    >
+                      短剧项目 <ArrowRight size={11} />
+                    </Link>
+                  )}
+                  {selectedTodo.docPath && (
+                    <span className="ops-drawer-doc-path ops-mono">
+                      <FileText size={11} />
+                      {selectedTodo.docPath}
+                    </span>
+                  )}
+                </div>
+
+                {selectedTodo.tags && selectedTodo.tags.length > 0 && (
+                  <div className="ops-todo-drawer-tags">
+                    {selectedTodo.tags.map((tag) => (
+                      <span className="ops-drawer-tag" key={tag}>#{tag}</span>
+                    ))}
+                  </div>
+                )}
+
+                {selectedTodo.detail && (
+                  <section className="ops-todo-drawer-summary" aria-label="执行摘要">
+                    <span className="ops-micro-label">执行摘要 SUMMARY</span>
+                    <div className="ops-todo-drawer-summary-text">{selectedTodo.detail}</div>
+                  </section>
+                )}
+
+                {selectedTodo.docPath && (
+                  <section className="ops-todo-drawer-doc" aria-label="配套完整方案">
+                    {todoDrawerLoading ? (
+                      <div className="ops-loading-inline">
+                        <RefreshCw size={16} className="spinning" />
+                        正在加载完整方案文档…
+                      </div>
+                    ) : todoDrawerError ? (
+                      <div className="ops-alert-banner" role="alert">{todoDrawerError}</div>
+                    ) : todoDrawerDoc ? (
+                      <div className="ops-markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>
+                          {todoDrawerDoc.content}
+                        </ReactMarkdown>
+                      </div>
+                    ) : null}
+                  </section>
+                )}
+              </div>
+            </aside>
+          </div>
+        );
+      })()}
     </div>
   );
 }

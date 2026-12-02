@@ -77,6 +77,7 @@ describe("studioOpsCatalog", () => {
           {
             id: "t1",
             title: "隐藏旧帖",
+            docPath: "projects/p1.md",
             category: "账号运营",
             color: "amber",
             bucket: "now",
@@ -108,6 +109,7 @@ describe("studioOpsCatalog", () => {
     });
     expect(overview.todos.items).toHaveLength(2);
     expect(overview.todos.items[0]).toMatchObject({
+      docPath: "projects/p1.md",
       category: "账号运营",
       color: "amber",
       workspaceProjectId: "example-drama",
@@ -127,7 +129,7 @@ describe("studioOpsCatalog", () => {
       JSON.stringify({
         schemaVersion: 1,
         updatedAt: "2026-11-27T10:00:00Z",
-        items: [{ id: "t1", title: "做对标调研", bucket: "decide", status: "todo" }],
+        items: [{ id: "t1", title: "做对标调研", docPath: "research/plan.md", bucket: "decide", status: "todo" }],
       }),
       "utf8",
     );
@@ -135,10 +137,12 @@ describe("studioOpsCatalog", () => {
     const catalog = createStudioOpsCatalog(root);
     const done = await catalog.updateTodoStatus("t1", "done");
     expect(done.status).toBe("done");
+    expect(done.docPath).toBe("research/plan.md");
     expect(done.completedAt).toBeTruthy();
 
     const reopened = await catalog.updateTodoStatus("t1", "todo");
     expect(reopened.status).toBe("todo");
+    expect(reopened.docPath).toBe("research/plan.md");
     expect(reopened.completedAt).toBeUndefined();
   });
 

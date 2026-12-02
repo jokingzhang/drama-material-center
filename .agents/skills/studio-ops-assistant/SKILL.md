@@ -171,7 +171,8 @@ ops-workspace/
     {
       "id": "唯一ID",
       "title": "具体可执行的动词开头标题",
-      "detail": "补充背景、判断标准或前置条件",
+      "detail": "简明执行摘要（列表中展示 2 行，抽屉顶部完整展示）",
+      "docPath": "可选：关联 ops-workspace 内完整 Markdown 方案路径（如 research/xxx.md），点击待办即在右侧抽屉渲染全文",
       "category": "短剧制作 | 对标调研 | 账号运营 | 宣发引流 | 平台审核 | 自定义类型",
       "color": "purple | blue | amber | green | rose | neutral",
       "bucket": "now | waiting | decide | later",

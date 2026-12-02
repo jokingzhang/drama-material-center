@@ -2579,7 +2579,8 @@
   transform: translateY(14px);
   will-change: opacity, transform;
 }
-[data-reveal].is-revealed {
+[data-reveal].is-revealed,
+[data-reveal][data-revealed="true"] {
   opacity: 1;
   transform: translateY(0);
   transition:

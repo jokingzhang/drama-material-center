@@ -128,8 +128,13 @@ export function useScrollReveal(
     const targets = Array.from(container.querySelectorAll<HTMLElement>("[data-reveal]"));
     if (!targets.length) return;
 
+    const markRevealed = (el: Element) => {
+      el.setAttribute("data-revealed", "true");
+      el.classList.add("is-revealed");
+    };
+
     if (reducedMotion || typeof IntersectionObserver === "undefined") {
-      targets.forEach((el) => el.classList.add("is-revealed"));
+      targets.forEach(markRevealed);
       return;
     }
 
@@ -139,7 +144,7 @@ export function useScrollReveal(
     for (const el of targets) {
       const rect = el.getBoundingClientRect();
       if (rect.top < scrollerRect.bottom - 12) {
-        el.classList.add("is-revealed");
+        markRevealed(el);
       } else {
         pending.push(el);
       }
@@ -151,7 +156,7 @@ export function useScrollReveal(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            entry.target.classList.add("is-revealed");
+            markRevealed(entry.target);
             observer.unobserve(entry.target);
           }
         }
