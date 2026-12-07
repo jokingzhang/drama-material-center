@@ -2,6 +2,15 @@
 
 Use the current [video-shot-prompt-v2 template](../../doubao-creative-studio/assets/templates/video-shot-prompt-v2.md) for new and revised video prompts, regardless of author. The stable template path now incorporates the user's asset categories, overall atmosphere and explicit shot lighting. Historical three-field shots, `【全局美学设定】 / 相机 / 构图 / 运镜 / 画面` and `timedBeats` formats are superseded for new writing. Do not migrate accepted media or unchanged upload-only work solely for formatting.
 
+## 精简去冗余原则（主体 + 动作 + 效果 + 节奏）
+
+视频提示词只服务于**当前这一条视频的生成执行**，不是小说或剧情解说。写作必须遵循 **主体 + 动作 + 效果 + 节奏** 八字核心，严格去噪：
+
+1. **零前情、零上下文**：不写上一场发生了什么、角色为何如此、后续伏笔或主题意义（禁用“承接前镜”“回想起刚才”“给足表演时间”“强化全集悬念”等叙事解释）。只描述**当前镜头里看得到、听得到的事实**。
+2. **信任参考图，不重复背诵外观**：人物穿搭、外貌和场景基础陈设已由绑定图承担；资产栏每条 1 句定职责即可，正文仅在**状态变化或特写指向**时提及细节（如“拉下袖口遮表”“攥紧纸盒沿”），严禁每镜反复罗列全套衣着与陈设。
+3. **情绪转动作，效果用大白话**：抽象情绪直接转成可见动作、表情变化和逐字台词；运镜与焦点用直白视觉结果表达（如“镜头缓推”“焦点落到她脸上、背景虚化”），不堆砌无关摄影物理参数或反复复读“低饱和电影胶片质感”。
+4. **短平快篇幅纪律**：`[整体场景与氛围]` 限 **1–2 句**；每镜 `景别与镜头运动`、`光影表现`、`音效` 各 **1 句落地**；`画面与动作` 优先写成连贯短句，仅在多主体/道具流转复杂时才用 `构图与主体：` / `道具布局：` / `动作与表演：` 子标签，绝不凑字数。单镜正文以 **80–160 字**（长对白顺延）为参考标尺。
+
 ## Current required form
 
 1. One bold summary: total duration, aspect ratio, relevant speech/music/subtitle constraints, and location/time. Use current project facts, not an example's duration, aspect ratio or aesthetic.

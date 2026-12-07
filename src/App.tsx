@@ -17,6 +17,7 @@ const StudioOpsDeckPage = lazy(() => import("./pages/StudioOpsDeckPage").then((m
 const StudioOpsStingerStudio = lazy(() => import("./pages/StudioOpsStingerStudio").then((module) => ({ default: module.StudioOpsStingerStudio })));
 const Ep02ThreeStage = lazy(() => import("./pages/Ep02ThreeStage").then((module) => ({ default: module.Ep02ThreeStage })));
 const Ep02MotionPage = lazy(() => import("./pages/Ep02MotionPage").then((module) => ({ default: module.Ep02MotionPage })));
+const Ep04MotionPage = lazy(() => import("./pages/Ep04MotionPage").then((module) => ({ default: module.Ep04MotionPage })));
 
 function ProjectRedirect() {
   const { projectId = "" } = useParams();
@@ -36,6 +37,7 @@ export default function App() {
       <Route path="/studio-ops/stingers" element={<Suspense fallback={<div className="route-error-page"><p>正在启动 3D 转场渲染台…</p></div>}><StudioOpsStingerStudio /></Suspense>} />
       <Route path="/studio-ops/ep02-stage" element={<Suspense fallback={<div className="route-error-page"><p>正在启动 EP02 3D 片场…</p></div>}><Ep02ThreeStage /></Suspense>} />
       <Route path="/studio-ops/ep02-motion" element={<Suspense fallback={<div className="route-error-page"><p>正在启动 EP02 2D 动效片场…</p></div>}><Ep02MotionPage /></Suspense>} />
+      <Route path="/studio-ops/ep04-lab" element={<Suspense fallback={<div className="route-error-page"><p>正在启动 EP04 硬核参数动效片场…</p></div>}><Ep04MotionPage /></Suspense>} />
       <Route path="/knowledge/*" element={<Suspense fallback={<div className="route-error-page"><p>正在打开导演知识库…</p></div>}><DirectorKnowledgePage /></Suspense>} />
       <Route path="/ai-video-practice" element={<Suspense fallback={<div className="route-error-page"><p>正在打开 AI 视频练习室…</p></div>}><VideoPracticeListPage /></Suspense>} />
       <Route path="/ai-video-practice/:exerciseId" element={<Suspense fallback={<div className="route-error-page"><p>正在打开练习详情…</p></div>}><VideoPracticeDetailPage /></Suspense>} />

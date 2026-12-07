@@ -141,6 +141,7 @@ class ParsedUnit:
     path: Path
     declared_duration: float | None
     bound_characters: list[str]
+    bound_voices: list[str]
     atmosphere: str
     shots: list[Shot]
     raw_text: str
@@ -168,7 +169,9 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
         declared_duration = float(dur_match.group(1))
 
     bound_characters: list[str] = []
+    bound_voices: list[str] = []
     in_char_section = False
+    in_voice_section = False
     in_atmosphere = False
     in_timeline = False
     atmosphere_lines: list[str] = []
@@ -180,18 +183,27 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
         stripped = line.strip()
         if stripped.startswith("**人物资产"):
             in_char_section = True
+            in_voice_section = False
+            in_atmosphere = False
+            continue
+        if stripped.startswith("**声音资产"):
+            in_char_section = False
+            in_voice_section = True
             in_atmosphere = False
             continue
         if stripped.startswith("**") and stripped.endswith("**") and "资产" in stripped:
             in_char_section = False
+            in_voice_section = False
             continue
         if stripped.startswith("[整体场景与氛围]"):
             in_char_section = False
+            in_voice_section = False
             in_atmosphere = True
             in_timeline = False
             continue
         if stripped.startswith("【多分镜时间轴】"):
             in_char_section = False
+            in_voice_section = False
             in_atmosphere = False
             in_timeline = True
             continue
@@ -202,6 +214,15 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
                 name = m_char.group(1).strip()
                 if name and name not in bound_characters:
                     bound_characters.append(name)
+            continue
+
+        if in_voice_section:
+            m_voice = ASSET_CHAR_LINE_RE.match(line)
+            if m_voice:
+                raw_v = m_voice.group(1).strip()
+                vname = re.sub(r"(?:固定)?(?:音色|声音|原声)$", "", raw_v).strip()
+                if vname and vname not in bound_voices:
+                    bound_voices.append(vname)
             continue
 
         if in_atmosphere:
@@ -249,6 +270,7 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
         path=path,
         declared_duration=declared_duration,
         bound_characters=bound_characters,
+        bound_voices=bound_voices,
         atmosphere="\n".join(atmosphere_lines).strip(),
         shots=shots,
         raw_text=text,
@@ -373,12 +395,17 @@ def check_unit(
                 )
             )
 
-        # 3c. Off-screen unbound full name leak
+        # 3c. Off-screen unbound full name leak (allow exact speaker prefix when voice is bound)
         if known_characters and unit.bound_characters:
             unbound = known_characters - set(unit.bound_characters)
             non_dialogue_combined = shot.camera + "\n" + non_dialogue_pic
             for uname in sorted(unbound):
-                if len(uname) >= 2 and uname in non_dialogue_combined:
+                if len(uname) < 2:
+                    continue
+                check_text = non_dialogue_combined
+                if uname in unit.bound_voices:
+                    check_text = re.sub(rf"{re.escape(uname)}\s*[：:]\s*「」", "", check_text)
+                if uname in check_text:
                     issues.append(
                         Issue(
                             "WARN",

@@ -317,6 +317,7 @@ def cli(args):
 def supports_extend_prompt(model):
     # These schemas do not expose Wan's extendPrompt setting.
     return model not in ('Seedance 2.5', 'star-video2.5',
+                         'Seedance 2.5 Flash', 'star-video2.5-flash',
                          'Seedance 2.5（样片模式）', '即梦1.5 Pro',
                          'Seedance 1.5 Pro', 'seedance-1.5-pro',
                          '可灵 4.0', 'Kling 4.0', 'kling-v4', 'MAGI-2', 'magi-2')
@@ -342,6 +343,9 @@ def preflight(project, task):
                 'duration': task['durationSeconds']}
     if supports_enable_sound(task['model']):
         expected['enableSound'] = task.get('enableSound', 'on')
+    if 'enablePortraitCheck' in params.get('settings', {}) and task['model'] in (
+            'Seedance 2.5', 'star-video2.5', 'Seedance 2.5 Flash', 'star-video2.5-flash'):
+        expected['enablePortraitCheck'] = task.get('enablePortraitCheck', 1)
     model_matches = params['model'] == task['model']
     if not model_matches:
         # Some CLI models persist the canonical key instead of the display name.
