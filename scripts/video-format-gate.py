@@ -320,7 +320,8 @@ def supports_extend_prompt(model):
                          'Seedance 2.5 Flash', 'star-video2.5-flash',
                          'Seedance 2.5（样片模式）', '即梦1.5 Pro',
                          'Seedance 1.5 Pro', 'seedance-1.5-pro',
-                         '可灵 4.0', 'Kling 4.0', 'kling-v4', 'MAGI-2', 'magi-2')
+                         '可灵 4.0', 'Kling 4.0', 'kling-v4', 'MAGI-2', 'magi-2',
+                         'HappyWan', 'happywan')
 
 
 def supports_enable_sound(model):

@@ -184,7 +184,7 @@ export function PromptReferenceStrip({ references, onOpen }: {
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const contentId = useId();
-  const visibleReferences = showAll ? references : references.slice(0, 6);
+  const visibleReferences = showAll ? references : references.slice(0, 8);
 
   if (!references.length) return null;
 
@@ -205,7 +205,7 @@ export function PromptReferenceStrip({ references, onOpen }: {
             <ReferenceCard key={`${reference.reference}-${reference.assetId ?? reference.url ?? index}`} reference={reference} onOpen={onOpen} />
           ))}
         </ul>
-        {references.length > 6 && (
+        {references.length > 8 && (
           <button className="prompt-reference-show-all" type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>
             {showAll ? "收起多余素材" : `展开全部 ${references.length} 项`}
             {showAll ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
