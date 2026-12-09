@@ -9,7 +9,9 @@ import {
   Play,
   Volume2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useParams } from "react-router-dom";
+import { galleryKeyframes, numberedKeyframes, type Keyframe } from "../lib/keyframePlayer";
 import { getMaterialSummary } from "../lib/materials";
 import {
   assetVersionTag,
@@ -24,6 +26,7 @@ import type { MaterialAsset } from "../types";
 import type { StoryAssetLink } from "../types/story";
 import { AssetModifiedTime } from "./AssetModifiedTime";
 import { FilePreviewDialog } from "./FilePreviewDialog";
+import { KeyframePlayerButton } from "./KeyframePlayerDialog";
 import { PreviewPane } from "./PreviewPane";
 
 const materialTypeCopy: Record<string, string> = {
@@ -476,6 +479,9 @@ interface StoryAssetGalleryProps {
   emptyCopy?: string;
   showEmpty?: boolean;
   aspect?: StoryGalleryAspect;
+  playerScope?: string;
+  episodePlaylist?: Keyframe[];
+  renderHeader?: (player: ReactNode) => ReactNode;
 }
 
 export type StoryAssetOpenHandler = (asset: StoryAssetLink, siblingAssets: StoryAssetLink[]) => void;
@@ -488,18 +494,32 @@ export function StoryAssetGallery({
   emptyCopy = "暂未登记素材。",
   showEmpty = false,
   aspect = "auto",
+  playerScope,
+  episodePlaylist,
+  renderHeader,
 }: StoryAssetGalleryProps) {
+  const { episodeId } = useParams();
   const uniqueAssets = deduplicateCurrentStoryAssets(assets);
   const audioAssets = uniqueAssets.filter((asset) => asset.kind === "audio");
   const docAssets = uniqueAssets.filter((asset) => asset.kind === "story");
   const visualAssets = uniqueAssets.filter((asset) => asset.kind !== "audio" && asset.kind !== "story");
 
-  if (!uniqueAssets.length) return showEmpty ? <p className="story-empty-copy">{emptyCopy}</p> : null;
+  const frames = useMemo(
+    () => episodePlaylist ?? (episodeId ? numberedKeyframes(assets) : galleryKeyframes(assets)),
+    [assets, episodeId, episodePlaylist],
+  );
+  const player = frames.length >= 2 && (
+    <KeyframePlayerButton frames={frames} scope={playerScope ?? `gallery:${frames[0].assetId}`} defaultLoop={!episodePlaylist} />
+  );
+  const header = renderHeader ? renderHeader(player) : player && <div className="story-gallery-actions">{player}</div>;
+
+  if (!uniqueAssets.length) return <>{header}{showEmpty && <p className="story-empty-copy">{emptyCopy}</p>}</>;
 
   const isLandscapeGrid = aspect === "landscape"
     || (aspect === "auto" && visualAssets.length > 0 && visualAssets.every((asset) => asset.materialType === "image.scene"));
 
-  return (
+  return <>
+    {header}
     <div className="story-asset-gallery-wrap">
       {visualAssets.length > 0 && (
         <div className={`story-media-grid${isLandscapeGrid ? " is-landscape" : ""}`}>
@@ -539,7 +559,7 @@ export function StoryAssetGallery({
         </div>
       )}
     </div>
-  );
+  </>;
 }
 
 function mimeTypeFor(asset: StoryAssetLink) {

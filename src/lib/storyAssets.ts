@@ -1,6 +1,6 @@
 import type { SceneReadModel, StoryAssetLink } from "../types/story";
 
-const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+export const compareAssetNames = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 const shotTokenPattern = /(?:^|[-_/])U(\d+)([A-Z]?)(?=[-_.]|$)/i;
 const transitionTokenPattern = /(?:^|[-_/])T(\d+)(?=[-_.]|$)/i;
 const shotDurationPattern = /总时长\s*[:：]\s*(?:约\s*)?(\d+(?:\.\d+)?)\s*秒/i;
@@ -111,14 +111,14 @@ export function sortCurrentShotPrompts(assets: Array<StoryAssetLink | undefined>
       const rightToken = shotTokenFor(right);
       if (leftToken && rightToken) {
         if (leftToken.number !== rightToken.number) return leftToken.number - rightToken.number;
-        const suffixOrder = naturalCollator.compare(leftToken.suffix, rightToken.suffix);
+        const suffixOrder = compareAssetNames(leftToken.suffix, rightToken.suffix);
         if (suffixOrder !== 0) return suffixOrder;
       } else if (leftToken) {
         return -1;
       } else if (rightToken) {
         return 1;
       }
-      return naturalCollator.compare(left.path, right.path);
+      return compareAssetNames(left.path, right.path);
     });
 }
 

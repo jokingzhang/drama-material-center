@@ -2,11 +2,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 interface FilePreviewDialogProps {
   assetName: string;
+  className?: string;
   children: ReactNode;
   onClose: () => void;
 }
 
-export function FilePreviewDialog({ assetName, children, onClose }: FilePreviewDialogProps) {
+export function FilePreviewDialog({ assetName, className = "file-preview-dialog", children, onClose }: FilePreviewDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pointerStartedOutside = useRef(false);
 
@@ -23,7 +24,7 @@ export function FilePreviewDialog({ assetName, children, onClose }: FilePreviewD
   return (
     <dialog
       ref={dialogRef}
-      className="file-preview-dialog"
+      className={className}
       aria-label={`文件预览：${assetName}`}
       onCancel={(event) => {
         event.preventDefault();

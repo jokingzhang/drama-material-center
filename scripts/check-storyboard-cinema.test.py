@@ -24,6 +24,32 @@ def write_temp_prompt(tmpdir: Path, name: str, content: str) -> Path:
 
 
 class CinemaGateTests(unittest.TestCase):
+    def test_offscreen_voice_credit_is_not_a_visual_appearance(self) -> None:
+        cases = [
+            ("声音", "{{Mixed 2}}", "黑帘合拢。沈倦：「谢谢你。」", "中景缓推。", False),
+            ("声音", "{{Node a-ABC}}", "黑帘合拢。沈倦（画外）：“谢谢你。”", "中景缓推。", False),
+            ("声音", "{{Node a-ABC}}", "沈倦推开床帘。沈倦：「谢谢你。」", "中景缓推。", True),
+            ("声音", "{{Node a-ABC}}", "沈倦：「谢谢你。」", "缓推沈倦侧脸。", True),
+            ("物品", "{{Mixed 2}}", "沈倦：「谢谢你。」", "中景缓推。", True),
+            ("声音", "{{Node i-ABC}}", "沈倦：「谢谢你。」", "中景缓推。", True),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            for section, token, action, camera, expected in cases:
+                with self.subTest(section=section, token=token, action=action, camera=camera):
+                    prompt = write_temp_prompt(Path(td), "U01.md", f"""
+**人物资产：**
+- {{{{Mixed 1}}}}｜林野｜室内造型
+**{section}资产：**
+- {token}｜沈倦固定音色｜仅有画外声
+【多分镜时间轴】
+### 0.0s–3.0s｜镜头1：隔帘回应
+**景别与镜头运动：** {camera}
+**画面与动作：** {action}
+""")
+                    report = mod.run_check([prompt], extra_characters=["林野", "沈倦"])
+                    codes = [issue["code"] for issue in report["issues"]]
+                    self.assertEqual("OFFSCREEN_NAME_LEAK" in codes, expected)
+
     def test_catches_long_static_talking_head_ppt(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = write_temp_prompt(

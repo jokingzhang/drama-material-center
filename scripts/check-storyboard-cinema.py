@@ -40,6 +40,10 @@ INNER_TIMESTAMP_RE = re.compile(
     r"(?:^|\n)\s*(?:[-*]\s*)?\d+(?:\.\d+)?s?\s*[–—\-~至]\s*\d+(?:\.\d+)?s\s*[：:｜|]"
 )
 ASSET_CHAR_LINE_RE = re.compile(r"^\s*-\s*\{\{[^}]+\}\}\s*[｜|]\s*([^｜|\n]+)")
+VOICE_ASSET_LINE_RE = re.compile(
+    r"^\s*-\s*\{\{(?:Mixed\s+\d+|Node\s+a-[\w-]+)\}\}\s*[｜|]\s*"
+    r"([^｜|\n]+?)\s*(?:固定)?(?:音色(?:锚点)?|声音|原声)(?:\s+v\d+)?\s*[｜|]"
+)
 DIALOGUE_QUOTE_RE = re.compile(r"[「“\"]([^」”\"\n]{2,})[」”\"]")
 SPEAKER_RE = re.compile(r"([\u4e00-\u9fff]{2,5})\s*[：:]\s*[「“\"]")
 
@@ -141,7 +145,7 @@ class ParsedUnit:
     path: Path
     declared_duration: float | None
     bound_characters: list[str]
-    bound_voices: list[str]
+    bound_voices: set[str]
     atmosphere: str
     shots: list[Shot]
     raw_text: str
@@ -169,9 +173,8 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
         declared_duration = float(dur_match.group(1))
 
     bound_characters: list[str] = []
-    bound_voices: list[str] = []
-    in_char_section = False
-    in_voice_section = False
+    bound_voices: set[str] = set()
+    asset_section = ""
     in_atmosphere = False
     in_timeline = False
     atmosphere_lines: list[str] = []
@@ -182,47 +185,38 @@ def parse_prompt_file(path: Path) -> ParsedUnit:
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("**人物资产"):
-            in_char_section = True
-            in_voice_section = False
+            asset_section = "characters"
             in_atmosphere = False
             continue
         if stripped.startswith("**声音资产"):
-            in_char_section = False
-            in_voice_section = True
+            asset_section = "voices"
             in_atmosphere = False
             continue
         if stripped.startswith("**") and stripped.endswith("**") and "资产" in stripped:
-            in_char_section = False
-            in_voice_section = False
+            asset_section = ""
             continue
         if stripped.startswith("[整体场景与氛围]"):
-            in_char_section = False
-            in_voice_section = False
+            asset_section = ""
             in_atmosphere = True
             in_timeline = False
             continue
         if stripped.startswith("【多分镜时间轴】"):
-            in_char_section = False
-            in_voice_section = False
+            asset_section = ""
             in_atmosphere = False
             in_timeline = True
             continue
 
-        if in_char_section:
+        if asset_section == "voices":
+            voice = VOICE_ASSET_LINE_RE.match(line)
+            if voice:
+                bound_voices.add(voice.group(1).strip())
+            continue
+        if asset_section == "characters":
             m_char = ASSET_CHAR_LINE_RE.match(line)
             if m_char:
                 name = m_char.group(1).strip()
                 if name and name not in bound_characters:
                     bound_characters.append(name)
-            continue
-
-        if in_voice_section:
-            m_voice = ASSET_CHAR_LINE_RE.match(line)
-            if m_voice:
-                raw_v = m_voice.group(1).strip()
-                vname = re.sub(r"(?:固定)?(?:音色|声音|原声)$", "", raw_v).strip()
-                if vname and vname not in bound_voices:
-                    bound_voices.append(vname)
             continue
 
         if in_atmosphere:
@@ -398,14 +392,13 @@ def check_unit(
         # 3c. Off-screen unbound full name leak (allow exact speaker prefix when voice is bound)
         if known_characters and unit.bound_characters:
             unbound = known_characters - set(unit.bound_characters)
-            non_dialogue_combined = shot.camera + "\n" + non_dialogue_pic
             for uname in sorted(unbound):
-                if len(uname) < 2:
-                    continue
-                check_text = non_dialogue_combined
+                picture = non_dialogue_pic
                 if uname in unit.bound_voices:
-                    check_text = re.sub(rf"{re.escape(uname)}\s*[：:]\s*「」", "", check_text)
-                if uname in check_text:
+                    # A voice credit can identify an off-screen speaker without putting them in frame.
+                    attribution = rf"(?<!\w){re.escape(uname)}(?:（[^（）\n]+）)?\s*[：:]\s*(?=[「『“\"])"
+                    picture = re.sub(attribution, "", picture)
+                if len(uname) >= 2 and (uname in shot.camera or uname in picture):
                     issues.append(
                         Issue(
                             "WARN",

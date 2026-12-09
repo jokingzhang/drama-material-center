@@ -110,67 +110,15 @@ export function useEpisodeScrollSpy(
 }
 
 /**
- * Progressive one-shot IntersectionObserver reveal for `[data-reveal]` elements.
- * Elements already in or above the viewport reveal immediately on mount; elements
- * below reveal smoothly with subtle stagger as the user scrolls down.
+ * Scroll-reveal animation disabled so cards never get stuck invisible (`opacity: 0`)
+ * during fast scrolling or dynamic list renders.
  */
 export function useScrollReveal(
-  scrollRef: RefObject<HTMLElement | null>,
-  contentRef: RefObject<HTMLElement | null>,
-  resetKey: string,
+  _scrollRef: RefObject<HTMLElement | null>,
+  _contentRef: RefObject<HTMLElement | null>,
+  _resetKey: string,
 ) {
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    const container = contentRef.current;
-    if (!scroller || !container) return;
-
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const targets = Array.from(container.querySelectorAll<HTMLElement>("[data-reveal]"));
-    if (!targets.length) return;
-
-    const markRevealed = (el: Element) => {
-      el.setAttribute("data-revealed", "true");
-      el.classList.add("is-revealed");
-    };
-
-    if (reducedMotion || typeof IntersectionObserver === "undefined") {
-      targets.forEach(markRevealed);
-      return;
-    }
-
-    const scrollerRect = scroller.getBoundingClientRect();
-    const pending: HTMLElement[] = [];
-
-    for (const el of targets) {
-      const rect = el.getBoundingClientRect();
-      if (rect.top < scrollerRect.bottom - 12) {
-        markRevealed(el);
-      } else {
-        pending.push(el);
-      }
-    }
-
-    if (!pending.length) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            markRevealed(entry.target);
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      {
-        root: scroller,
-        rootMargin: "0px 0px -24px 0px",
-        threshold: 0.02,
-      },
-    );
-
-    pending.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [contentRef, resetKey, scrollRef]);
+  // Intentionally no-op: all [data-reveal] elements render immediately visible.
 }
 
 /**

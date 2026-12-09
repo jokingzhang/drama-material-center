@@ -25,6 +25,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BrandMark } from "../components/BrandMark";
+import { KeyframePlayerButton } from "../components/KeyframePlayerDialog";
 import {
   StoryAssetGallery,
   StoryAssetModal,
@@ -33,6 +34,7 @@ import {
 } from "../components/StoryAssetGallery";
 import { StoryCommandPalette } from "../components/StoryCommandPalette";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { episodeKeyframes } from "../lib/keyframePlayer";
 import { getProjects, peekProjectsCache } from "../lib/materials";
 import {
   compactScheduleDate,
@@ -167,14 +169,6 @@ function MaterialSection({
   const Heading = headingLevel;
   return (
     <section className={`story-material-section${compact ? " is-compact" : ""}`}>
-      <header>
-        <div>
-          {eyebrow && <span className="story-eyebrow">{eyebrow}</span>}
-          <Heading>{title}</Heading>
-          {description && <p>{description}</p>}
-        </div>
-        <span className="story-count-pill">{assets.length} 项</span>
-      </header>
       <StoryAssetGallery
         projectId={projectId}
         assets={assets}
@@ -183,6 +177,19 @@ function MaterialSection({
         showEmpty={showEmpty}
         emptyCopy={emptyCopy}
         aspect={aspect}
+        playerScope={`gallery:${title}`}
+        renderHeader={(player) => (
+          <header>
+            <div>
+              {eyebrow && <span className="story-eyebrow">{eyebrow}</span>}
+              <Heading>{title}</Heading>
+              {description && <p>{description}</p>}
+            </div>
+            <div className="story-gallery-actions">
+              <span className="story-count-pill">{assets.length} 项</span>{player}
+            </div>
+          </header>
+        )}
       />
     </section>
   );
@@ -1179,13 +1186,15 @@ function EpisodeDetail({
     Boolean(episode && !sceneId),
     `${story.project.id}:${episode?.id ?? ""}`,
   );
-  if (!episode) return null;
+  const keyframes = useMemo(() => episode && episodeKeyframes(episode), [episode]);
+  if (!episode || !keyframes) return null;
 
   const episodeIndex = story.episodes.findIndex((candidate) => candidate.id === episode.id);
   const previousEpisode = story.episodes[episodeIndex - 1];
   const nextEpisode = episodeIndex >= 0 ? story.episodes[episodeIndex + 1] : undefined;
   const productionEpisode = story.production.episodes.find((candidate) => candidate.id === episode.id);
   const selectedScene = sceneId ? episode.scenes.find((scene) => scene.id === sceneId) : undefined;
+  const sceneChoices = keyframes.scenes.filter((scene) => scene.frames.length >= 2 && scene.frames.length < keyframes.frames.length);
   const scenes = sceneId ? (selectedScene ? [selectedScene] : []) : episode.scenes;
   const documents = deduplicateAssets([episode.script, ...episode.relatedFiles]);
   const supportingDocuments = documents.filter((asset) => asset.assetId !== episode.script?.assetId);
@@ -1286,6 +1295,7 @@ function EpisodeDetail({
                 {story.story.aspectRatio} {story.story.aspectRatio === "16:9" ? "横屏" : "竖屏"}
               </span>
             )}
+            {!sceneId && <KeyframePlayerButton frames={keyframes.frames} scope="episode-keyframes" label="全集关键帧连播" defaultLoop={false} />}
           </div>
           <h1>{sceneId ? selectedScene?.heading ?? "场次不存在" : episode.title}</h1>
           <p>{sceneId ? selectedScene?.summary ?? "这个场次不在当前分集索引中。" : episode.summary}</p>
@@ -1346,13 +1356,6 @@ function EpisodeDetail({
 
       {!sceneId && (
         <section className="story-workspace-block" id="ep-images" data-reveal="">
-          <header className="story-block-header">
-            <div>
-              <span className="story-eyebrow">DEDICATED IMAGES</span>
-              <h2>本集专属图片</h2>
-            </div>
-            <span className="story-count-pill">{dedicatedImages.assets.length} 项</span>
-          </header>
           <StoryAssetGallery
             projectId={story.project.id}
             assets={dedicatedImages.assets}
@@ -1361,6 +1364,25 @@ function EpisodeDetail({
             aspect="contain"
             showEmpty
             emptyCopy="本集尚未登记专属图片素材。"
+            playerScope="episode-images"
+            episodePlaylist={keyframes.frames}
+            renderHeader={(player) => <>
+              <header className="story-block-header">
+                <div>
+                  <span className="story-eyebrow">DEDICATED IMAGES</span>
+                  <h2>本集专属图片</h2>
+                </div>
+                <div className="story-gallery-actions">
+                  <span className="story-count-pill">{dedicatedImages.assets.length} 项</span>{player}
+                </div>
+              </header>
+              {sceneChoices.length > 0 && (
+                <div className="keyframe-scene-choices" role="group" aria-label="按场次试片">
+                  {sceneChoices.map((scene) => <KeyframePlayerButton key={scene.id} frames={scene.frames}
+                    scope={scene.id} label={scene.id} title={`${scene.id} · ${scene.heading} · 关键帧试片`} />)}
+                </div>
+              )}
+            </>}
           />
         </section>
       )}

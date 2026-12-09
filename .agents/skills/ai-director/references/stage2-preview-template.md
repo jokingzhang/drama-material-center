@@ -2,6 +2,8 @@
 
 新建整集或重大重设计分镜时，**默认先交付本预览稿供用户快速拍板**（约 30 秒即可看清节奏、机位、切点与是否像 PPT），确认后再进入 Stage 3 补图/补音与 Stage 4 完整四字段提示词编译。
 
+> **网页审查落盘硬要求**：Stage 2 分镜预览必须落盘至 `library/剧情/分集/<EP>/分镜/<EP>-STORYBOARD-PREVIEW-vNN.md` 并登记到 `production/story-index.v1.json`（`materialType: "plan.shot"`, `subject: { "episodeId": "<EP>" }`），Stage 4 全部 `SHOT-PLAN`、`REFERENCE-PLAN` 与逐单元 `PROMPT` 也必须直接写入 `library/剧情/分集/<EP>/分镜/` 并登记到 `story-index.v1.json` 与 `asset-bindings.v1.json`，使用户可直接在素材中心分集页 `http://127.0.0.1:4373/projects/<projectId>/story/episodes/<EP>` 中审查，不再只停留在聊天记录或 `创作记录/` 目录。
+
 > **直出豁免**：仅当用户明确说出“跳过预览”“一步到位”“直接出整集提示词”时，在内部完整执行 Stage 1–2 后直接推进 Stage 3–4；**即便跳过向用户展示预览，内部仍须完成导演决策与反 PPT 检查，且执行回执写入 `SHOT-PLAN` 头部。**
 
 ---

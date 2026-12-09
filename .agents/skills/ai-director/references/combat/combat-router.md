@@ -12,6 +12,8 @@
 | **R2 商业高燃** | 武侠、高燃动作短剧、硬核国漫近身交锋 | 开局硬撞 + 密集对招 + 明显劲力气浪 + 高潮终结定格 | [r2-r3-stylized-combat.md](r2-r3-stylized-combat.md) |
 | **R3 玄幻大招** | 仙侠斗法、异能/法相/剑阵、史诗战场大招 | 法宝媒介 + 元素能量具象化 + 宏观尺度几何 + 终结收束空间闭环 | [r2-r3-stylized-combat.md](r2-r3-stylized-combat.md) |
 
+> **Seedance 2.5 大场面实战挂载**：当目标模型为 `Seedance 2.5`（15s/30s 长单元）且涉及巨兽压迫、高速 FPV 空战/滑冰、5 人以上多人混战或复杂道具连续性时，同步按需加载项目级实战 Skill [seedance-epic-combat](../../../seedance-epic-combat/SKILL.md)（基于 6 部 LibTV 顶流战斗画布提炼的五大流派与 `video-shot-prompt-v2` 编译蓝图）。
+
 > 定档纪律：同一场战斗原则上维持单档；若发生战局升级（如 R1 近身转 R3 开大），须在 Stage 1 标明清晰切换点。
 
 ---

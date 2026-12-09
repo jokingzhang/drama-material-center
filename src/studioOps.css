@@ -1204,7 +1204,7 @@
 
 .ops-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(430px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
   gap: 16px;
 }
 
@@ -1212,6 +1212,8 @@
   display: flex;
   flex-direction: column;
   gap: 13px;
+  min-width: 0;
+  overflow: hidden;
   padding: 18px 20px;
   border-radius: 16px;
   background: var(--ops-panel-card);
@@ -1233,9 +1235,20 @@
 
 .ops-account-card-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ops-account-card-head .ops-status-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  padding: 5px 11px;
+  line-height: 1.45;
 }
 
 .ops-account-identity {
@@ -1501,6 +1514,17 @@
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ops-hero-crumb-right .ops-status-pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  padding: 4px 10px;
+  line-height: 1.4;
 }
 
 .ops-sync-badge {
