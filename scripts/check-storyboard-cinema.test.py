@@ -220,6 +220,108 @@ class CinemaGateTests(unittest.TestCase):
             self.assertIn("META_LEAK", codes)
             self.assertFalse(rep["summary"]["passed"])
 
+    def test_warns_choppy_fragmentation_in_regular_scene_but_allows_action_microcuts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            choppy = write_temp_prompt(
+                Path(td),
+                "U11.md",
+                """
+**总时长：8秒｜画幅：16:9｜现场原声、无配乐和字幕｜场景：客厅·日**
+
+**人物资产：**
+- {{Node i-1}}｜林遥｜休闲装｜镜头1-4｜延续身份
+
+[整体场景与氛围]
+午后客厅柔和日光。
+
+【多分镜时间轴】
+
+### 0.0s–2.0s｜镜头1：推门
+**景别与镜头运动：** 中景缓推。
+**画面与动作：** 林遥推门走进客厅。
+**光影表现：** 窗光侧照。
+**音效：** 门轴轻响。
+
+---
+
+### 2.0s–4.0s｜镜头2：放钥匙
+**景别与镜头运动：** 近景下摇。
+**画面与动作：** 林遥把钥匙放在玄关柜上。
+**光影表现：** 柔和散射光。
+**音效：** 钥匙轻碰桌面。
+
+---
+
+### 4.0s–6.0s｜镜头3：抬头看客厅
+**景别与镜头运动：** 特写微推。
+**画面与动作：** 林遥抬眼望向客厅沙发方向。
+**光影表现：** 顺光提亮眼神。
+**音效：** 轻微呼吸声。
+
+---
+
+### 6.0s–8.0s｜镜头4：迈步走向沙发
+**景别与镜头运动：** 中全景侧移跟拍。
+**画面与动作：** 林遥迈步走向沙发旁停住。
+**光影表现：** 窗光勾勒肩线。
+**音效：** 脚步轻响。
+""",
+            )
+            rep_choppy = mod.run_check([choppy], profile="balanced")
+            codes_choppy = {i["code"] for i in rep_choppy["issues"]}
+            self.assertIn("CHOPPY_FRAGMENTATION", codes_choppy)
+            self.assertTrue(rep_choppy["summary"]["passed"])
+
+            combat_micro = write_temp_prompt(
+                Path(td),
+                "U12.md",
+                """
+**总时长：4秒｜画幅：16:9｜现场原声、无配乐和字幕｜场景：街头·日**
+
+**人物资产：**
+- {{Node i-1}}｜看海｜战衣｜镜头1-4｜延续身份
+
+[整体场景与氛围]
+纽约砖楼街头，高燃蓄力反击。
+
+【多分镜时间轴】
+
+### 0.0s–1.0s｜镜头1：双臂喷丝蓄力
+**景别与镜头运动：** 广角低机位急推。
+**画面与动作：** 看海双臂朝左右砖墙各喷出一道蛛丝。
+**光影表现：** 逆光勾勒丝线。
+**音效：** 喷丝脆响。
+
+---
+
+### 1.0s–1.8s｜镜头2：左墙黏附特写
+**景别与镜头运动：** 100mm 特写微推。
+**画面与动作：** 蛛丝在左砖墙散开黏牢拉直。
+**光影表现：** 砖面颗粒清晰。
+**音效：** 黏附紧绷声。
+
+---
+
+### 1.8s–2.6s｜镜头3：右墙绷直特写
+**景别与镜头运动：** 100mm 特写微推。
+**画面与动作：** 右石墙蛛丝绷紧微微震颤。
+**光影表现：** 侧光拉出高光。
+**音效：** 弦紧嗡鸣。
+
+---
+
+### 2.6s–4.0s｜镜头4：炮弹弹射飞踢
+**景别与镜头运动：** 广角高速甩跟。
+**画面与动作：** 看海蹬地如炮弹般弹射飞踢向前。
+**光影表现：** 扬尘透光。
+**音效：** 鞋底擦地与破空声。
+""",
+            )
+            rep_combat = mod.run_check([combat_micro], profile="balanced")
+            codes_combat = {i["code"] for i in rep_combat["issues"]}
+            self.assertNotIn("CHOPPY_FRAGMENTATION", codes_combat)
+            self.assertTrue(rep_combat["summary"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

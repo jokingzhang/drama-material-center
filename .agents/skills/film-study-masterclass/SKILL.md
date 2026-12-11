@@ -3,9 +3,9 @@ name: film-study-masterclass
 description: AI 短剧「双源拉片大师课」全流程生产 SOP 与通用工具链（成片 MP4 × 原作者公开 LibTV 画布）。用于新建或续跑 `workspace/film-study`（页面名「拉片」）中的全片从头到尾超详细拉片讲解视频，涵盖全画布采集、跨分组 2fps 像素级对齐与同哈希重名防呆、音画分离取证、数据驱动 16:9 双态视频渲染、公开信息声明、右上角「兜导AIGC」品牌标识位、一键分幕质检、无损整集合龙与 Codex↔主验收交接协议。不用于原创短剧正片创作或 90 秒短视频营销教程。
 ---
 
-# AI 短剧「双源拉片大师课」生产 SOP（v2 · 实战定型版）
+# AI 短剧「双源拉片大师课」生产 SOP（v4 · 动态电影开场 & HTML 精排定型版）
 
-本 Skill 用于生产**纯干货、高信息密度、从头到尾覆盖原片每一帧**的 `16:9 (1920×1080 @ 30fps)` 双源拉片大师课视频。通过将**终剪成片 MP4**与**原作者公开分享的 LibTV 工程画布**做像素级与音轨级法医对齐，把设计思路、图片资产、分镜提示词骨架、多版本拼接/废片重拍以及直出干声 vs 后期配乐彻底剖开。
+本 Skill 用于生产**纯干货、高信息密度、从头到尾覆盖原片每一帧、总时长严控 1 小时以内（适配抖音上传上限）**的 `16:9 (1920×1080 @ 30fps)` 双源拉片大师课视频。通过将**终剪成片 MP4**与**原作者公开分享的 LibTV 工程画布**做像素级与音轨级法医对齐，把设计思路、图片资产、真实模型与参数、分镜提示词骨架、多版本拼接/废片重拍以及直出干声 vs 后期配乐彻底剖开。
 
 ---
 
@@ -64,9 +64,14 @@ ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts
 
 ### Stage 3｜超详细数据驱动编稿与静态门禁
 
-1. 编写 `workspace/film-study/library/剧情/分集/<EP>/分镜/<EP>-<Sxx>-拉片分镜脚本-v01.json`（字段见 [references/script-schema.md](./references/script-schema.md)，深度对齐 `EP01-S01-v02.json` 黄金基准，单幕口播通常 `2,000–3,200` 字）；
-2. 每幕标准入脑闭环（`S01` 首位带 `title_overview` 公开声明；`S02+` 可直接从 `cinema_watch` 盲看切入）：
-   `盲看设问 (cinema_watch)` → `设计思路与调度 (split_prompt)` → `图片/尾帧资产全解剖 (asset_board)` → `真实长提示词逐块高亮 (split_prompt)` → `多版拼接/废片与重拍对比 (ab_compare)` → `直出干声 vs 成片终混实听 (audio_lab)` → `带实时透视标注二刷 (cinema_watch)` → `可抄导演铁律卡 (takeaway_card)`；
+1. **编写拉片分镜脚本与四条 v4 硬标准**：
+   - 脚本落盘 `workspace/film-study/library/剧情/分集/<EP>/分镜/<EP>-<Sxx>-拉片分镜脚本-vNN.json`（字段见 [references/script-schema.md](./references/script-schema.md)），整集总长严格控制在 **30–55 分钟（`< 1 小时`）**，全口语真人导演视角，严禁 GPT 论文腔；
+   - **零漏卡 / 零漏块硬约束（`--validate-only` 自动拦截）**：每一个 `asset_board` 中的全部卡片（`01–04`）和每一个 `split_prompt` 中的全部 `promptBlocks` 必须逐一配独立 cue 高亮并口播讲透，严禁画出来却跳讲；
+   - **真实模型与参数必填**：每个拆解的视频节点必须在 `modelPill` 与口播中交代从 `canvas_nodes_full.json` 核实的真实参数（模型名、模式如 `mixed2video`、画幅与分辨率如 `16:9 720p` / `480p 4s 试跑`、时长、原生声开关与多模态输入数量）；
+   - **取消拆后二刷回放**：每幕不再安排“拆完后再完整回放一遍原片”的注水段，把篇幅全部留给高密度分镜提示词精读（占比 ≥ 40%）、AB 废片对照与音画实验室；
+2. **每幕标准入脑闭环（`S01` 首位用 v4 动态电影混剪开场）**：
+   - `S01` 首位 `title_overview` 默认启用 **`kineticIntro: true` + 6–8 镜 `reelClips` 高光混剪**（Ken Burns 缓推 + 叠化闪白 + 实跳 `REC` 帧码 + 20 柱实时音频频谱 + 随口播依次点亮的磨砂玻璃参数卡 + 公开信息角注），彻底淘汰静态黑底 PPT 开场；
+   - 每幕流程：`盲看设问 (cinema_watch)` → `图片/角色/场景资产全解剖 (asset_board，4张全讲)` → `真实长提示词逐块高亮精读 (split_prompt，含模型参数)` → `多版拼接/废片与重拍对比 (ab_compare)` → `直出干声 vs 成片终混实听 (audio_lab)` → `可抄导演铁律卡 (takeaway_card)`；
 3. **运行静态校验门禁（不通过禁止生成语音）**：
    ```bash
    ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts/render_study_video.py \
@@ -86,12 +91,13 @@ ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts
      --out-dir workspace/film-study/library/音频/剧情/<EP>/<EP>-<Sxx>/tts \
      --manifest workspace/film-study/library/音频/剧情/<EP>/<EP>-<Sxx>/tts_manifest.json
    ```
-2. 流式渲染 `1920×1080 @ 30fps` 成品 MP4（内置按需流式解码 + 逐 cue 精确采样混音 + `alimiter=0.84` + 动态黑边检测 + 静态底板缓存）：
+2. 流式渲染 `1920×1080 @ 30fps` 成品 MP4（默认 `--renderer html` 启用 **v3.5 Editorial Cinema HTML/CSS + v4 动态开场引擎**，依托 Playwright 无头 Chromium 渲染透明/高精底板；内置按需流式解码 + 逐 cue 精确采样混音 + `alimiter=0.84` + 40px 无框电影字幕）：
    ```bash
    ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts/render_study_video.py \
      --script workspace/film-study/library/剧情/分集/<EP>/分镜/<EP>-<Sxx>-拉片分镜脚本-v01.json \
      --manifest workspace/film-study/library/音频/剧情/<EP>/<EP>-<Sxx>/tts_manifest.json \
-     --out-mp4 workspace/film-study/library/视频/剧情/<EP>/<EP>-<Sxx>/<EP>-<Sxx>-拉片-<段名>-v01.mp4
+     --out-mp4 workspace/film-study/library/视频/剧情/<EP>/<EP>-<Sxx>/<EP>-<Sxx>-拉片-<段名>-v01.mp4 \
+     --renderer html
    ```
 
 ### Stage 5｜一键单幕质检（`qa_segment.py`）

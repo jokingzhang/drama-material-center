@@ -225,3 +225,51 @@ test("qa_segment.py and concat_episode.py verify stream specs, QA sheet generati
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("render_study_video.py --validate-only rejects skipped asset_board cards and split_prompt blocks (v4)", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "film-study-noskip-"));
+  try {
+    const dummy = join(tmp, "dummy.png");
+    writeFileSync(dummy, "stub");
+    const renderPy = join(skillRoot, "scripts/render_study_video.py");
+    const bad = join(tmp, "skip.json");
+    writeFileSync(
+      bad,
+      JSON.stringify({
+        episodeCode: "EP99-S01",
+        brandBadge: { text: "兜导AIGC" },
+        assets: { ok: dummy },
+        segments: [
+          {
+            id: "ACT2",
+            layout: "asset_board",
+            chapterLabel: "Assets",
+            videoKey: "ok",
+            cards: [
+              { id: "c1", assetKey: "ok", title: "C1", role: "R1", detail: "D1" },
+              { id: "c2", assetKey: "ok", title: "C2", role: "R2", detail: "D2" },
+            ],
+            cues: [{ narration: "只讲了第一张卡", focusCard: "c1" }],
+          },
+          {
+            id: "ACT3",
+            layout: "split_prompt",
+            chapterLabel: "Prompt",
+            videoKey: "ok",
+            promptBlocks: [
+              { id: "b1", tag: "B1", text: "T1" },
+              { id: "b2", tag: "B2", text: "T2" },
+            ],
+            cues: [{ narration: "只讲了第一块", highlightBlock: "b1" }],
+          },
+        ],
+      }),
+    );
+    const res = spawnSync(pythonBin, [renderPy, "--script", bad, "--validate-only"], { encoding: "utf8" });
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /un-narrated cards.*c2/);
+    assert.match(res.stderr, /un-narrated promptBlocks.*b2/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

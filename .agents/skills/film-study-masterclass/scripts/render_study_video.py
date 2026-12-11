@@ -10,6 +10,7 @@ Features:
 from __future__ import annotations
 
 import argparse
+import array
 import json
 import math
 import os
@@ -941,6 +942,8 @@ def validate_script(spec: dict) -> list[str]:
             continue
         if layout == "title_overview":
             check_asset_ref(seg.get("bgAssetKey"), f"Segment {sid}.bgAssetKey")
+            for r_i, rc in enumerate(seg.get("reelClips") or [], 1):
+                check_asset_ref(rc.get("videoKey"), f"Segment {sid}.reelClips[{r_i}].videoKey")
         elif layout in ("cinema_watch", "split_prompt", "asset_board"):
             if not seg.get("videoKey"):
                 errs.append(f"Segment {sid} ({layout}) missing required 'videoKey'")
@@ -966,6 +969,20 @@ def validate_script(spec: dict) -> list[str]:
         for c_i, card in enumerate(seg.get("cards") or [], 1):
             check_asset_ref(card.get("assetKey"), f"Segment {sid}.cards[{c_i}].assetKey")
             check_asset_ref(card.get("secondAssetKey"), f"Segment {sid}.cards[{c_i}].secondAssetKey")
+
+        # Zero-skip coverage guard for asset_board cards & split_prompt blocks (v4)
+        if layout == "asset_board" and seg.get("cards"):
+            covered_cards = {c.get("focusCard") for c in seg.get("cues", []) if c.get("focusCard")}
+            if covered_cards:
+                missing_cards = [c.get("id") for c in seg["cards"] if c.get("id") and c["id"] not in covered_cards]
+                if missing_cards:
+                    errs.append(f"Segment {sid} (asset_board) has un-narrated cards: {missing_cards} (every card must be focused & explained)")
+        if layout == "split_prompt" and seg.get("promptBlocks"):
+            covered_blks = {c.get("highlightBlock") for c in seg.get("cues", []) if c.get("highlightBlock")}
+            if covered_blks:
+                missing_blks = [b.get("id") for b in seg["promptBlocks"] if b.get("id") and b["id"] not in covered_blks]
+                if missing_blks:
+                    errs.append(f"Segment {sid} (split_prompt) has un-narrated promptBlocks: {missing_blks} (every block must be highlighted & explained)")
 
         for c_i, cue in enumerate(seg.get("cues", []), 1):
             check_asset_ref(cue.get("videoKey"), f"Segment {sid} cue #{c_i}.videoKey")
@@ -1069,11 +1086,313 @@ def mix_audio(timeline: list[dict], total_sec: float, spec: dict, out_wav: Path)
     print(f"[AUDIO] Mixed {total_sec:.2f}s stereo master -> {out_wav}", flush=True)
 
 
+def draw_v3_subtitle(canvas: Image.Image, text: str):
+    """Frameless 40px editorial cinema subtitle with soft bottom vignette fade."""
+    if not text.strip():
+        return
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    # Soft cinema bottom gradient strip
+    grad_h = 104
+    y_start = H - grad_h
+    for dy in range(0, grad_h, 2):
+        alpha = int(242 * ((dy / grad_h) ** 1.45))
+        draw.rectangle((0, y_start + dy, W, y_start + dy + 2), fill=(7, 8, 11, alpha))
+    f = get_font(40, "medium")
+    tw = int(text_w(draw, text, f))
+    if tw > W - 120:
+        f = get_font(34, "medium")
+        tw = int(text_w(draw, text, f))
+    tx = (W - tw) // 2
+    ty = H - 70
+    # Crisp shadow + ivory bone white text
+    draw.text((tx, ty + 2), text, fill=(0, 0, 0, 235), font=f)
+    draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0, 190), font=f)
+    draw.text((tx, ty), text, fill=(250, 247, 240, 255), font=f)
+
+
+def draw_v3_reticles(canvas: Image.Image, rect: tuple[int, int, int, int], badge: str = "", badge_color: str = "gold"):
+    """Draw delicate viewfinder corner reticles and optional dark-glass badge over a pasted video slot."""
+    x, y, w, h = rect
+    d = ImageDraw.Draw(canvas, "RGBA")
+    c = (255, 255, 255, 76)
+    L = 14
+    pad = 10
+    # TL, TR, BL, BR
+    d.line((x + pad, y + pad, x + pad + L, y + pad), fill=c, width=2)
+    d.line((x + pad, y + pad, x + pad, y + pad + L), fill=c, width=2)
+    d.line((x + w - pad - L, y + pad, x + w - pad, y + pad), fill=c, width=2)
+    d.line((x + w - pad, y + pad, x + w - pad, y + pad + L), fill=c, width=2)
+    d.line((x + pad, y + h - pad, x + pad + L, y + h - pad), fill=c, width=2)
+    d.line((x + pad, y + h - pad - L, x + pad, y + h - pad), fill=c, width=2)
+    d.line((x + w - pad - L, y + h - pad, x + w - pad, y + h - pad), fill=c, width=2)
+    d.line((x + w - pad, y + h - pad - L, x + w - pad, y + h - pad), fill=c, width=2)
+    if badge:
+        col = (114, 184, 212) if badge_color == "cyan" else (243, 209, 146)
+        dot_col = (114, 184, 212) if badge_color == "cyan" else (223, 177, 100)
+        f = get_font(17, "semibold")
+        tw = int(text_w(d, badge, f))
+        bx0, by0 = x + 16, y + 14
+        bw, bh = tw + 42, 34
+        d.rounded_rectangle((bx0, by0, bx0 + bw, by0 + bh), radius=17, fill=(9, 11, 16, 206), outline=(*col, 130), width=1)
+        d.ellipse((bx0 + 13, by0 + 13, bx0 + 21, by0 + 21), fill=(*dot_col, 255))
+        d.text((bx0 + 29, by0 + 5), badge, fill=(*col, 255), font=f)
+
+
+def draw_v3_wave_overlay(canvas: Image.Image, rect: tuple[int, int, int, int], bins: list[float], play_frac: float, color: tuple[int, int, int]):
+    """Redraw active waveform bars with live playback illumination inside a measured wave slot."""
+    x, y, w, h = rect
+    d = ImageDraw.Draw(canvas, "RGBA")
+    d.rectangle((x - 2, y - 2, x + w + 2, y + h + 2), fill=(16, 20, 26, 255))
+    n = max(1, len(bins))
+    gap = 5
+    bw = max(3, (w - (n - 1) * gap) / n)
+    mid_y = y + h // 2
+    max_half = max(6, (h - 6) // 2)
+    for i, v in enumerate(bins):
+        bx = int(x + i * (bw + gap))
+        bh = max(4, int(v * max_half))
+        passed = (play_frac >= 0.0) and ((i / n) <= play_frac)
+        col = (*color, 255) if passed else (*color, 90)
+        d.rounded_rectangle((bx, mid_y - bh, int(bx + bw), mid_y + bh), radius=2, fill=col)
+    if 0.0 <= play_frac <= 1.0:
+        px = int(x + play_frac * w)
+        d.line((px, y + 2, px, y + h - 2), fill=(255, 255, 255, 220), width=2)
+
+
+def draw_v3_progress_line(canvas: Image.Image, cur_s: float, total_s: float):
+    d = ImageDraw.Draw(canvas, "RGBA")
+    prog_w = int(W * min(1.0, max(0.0, cur_s / max(1e-3, total_s))))
+    if prog_w > 0:
+        d.rectangle((0, 0, prog_w, 3), fill=(223, 177, 100, 255))
+
+
+def compute_frame_rms_envelope(wav_path: Path, fps: int, total_frames: int) -> list[float]:
+    """Compute normalized per-frame [0..1] audio energy envelope from mixed stereo WAV for live equalizer FX."""
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            nch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            if sw != 2:
+                return [0.25] * total_frames
+            spf = max(1, sr // fps)
+            raw = wf.readframes(wf.getnframes())
+            samples = array.array("h")
+            samples.frombytes(raw)
+            stride = max(1, nch * 12)
+            env: list[float] = []
+            max_v = 1e-6
+            for fi in range(total_frames):
+                i0 = fi * spf * nch
+                i1 = min(len(samples), (fi + 1) * spf * nch)
+                if i0 >= len(samples):
+                    env.append(0.0)
+                    continue
+                acc = 0.0
+                cnt = 0
+                for k in range(i0, i1, stride):
+                    v = abs(samples[k])
+                    acc += v
+                    cnt += 1
+                rms = acc / max(1, cnt)
+                env.append(rms)
+                if rms > max_v:
+                    max_v = rms
+            # Normalize & lightly smooth
+            out: list[float] = []
+            prev = 0.15
+            for v in env:
+                nv = min(1.0, (v / max(1.0, max_v * 0.68)) ** 0.78)
+                sm = prev * 0.42 + nv * 0.58
+                out.append(sm)
+                prev = sm
+            return out
+    except Exception:
+        return [0.25] * total_frames
+
+
+class KineticReelPlayer:
+    """Plays a multi-clip 1080p cinema highlight reel with smooth crossfades, Ken Burns drift, and warm anamorphic cut flashes."""
+
+    def __init__(self, spec: dict, seg: dict, vcache: VideoClipCache):
+        clips_cfg = seg.get("reelClips") or []
+        if not clips_cfg and "final_mp4" in (spec.get("assets") or {}):
+            # Auto-derive a 6-shot highlight reel from final_mp4 if not explicitly specified
+            clips_cfg = [
+                {"videoKey": "final_mp4", "start": 6.0, "duration": 5.5, "label": "高光速览 · 01"},
+                {"videoKey": "final_mp4", "start": 45.0, "duration": 5.5, "label": "高光速览 · 02"},
+                {"videoKey": "final_mp4", "start": 93.0, "duration": 5.5, "label": "高光速览 · 03"},
+                {"videoKey": "final_mp4", "start": 182.0, "duration": 6.0, "label": "高光速览 · 04"},
+                {"videoKey": "final_mp4", "start": 276.0, "duration": 6.0, "label": "高光速览 · 05"},
+                {"videoKey": "final_mp4", "start": 382.0, "duration": 6.5, "label": "高光速览 · 06"},
+            ]
+        self.clips: list[dict[str, Any]] = []
+        self.xfade_frames = 7
+        acc_f = 0
+        for ci, cfg in enumerate(clips_cfg):
+            vk = cfg.get("videoKey", "final_mp4")
+            vp = spec["assets"][vk]
+            st = float(cfg.get("start", 0.0))
+            du = max(2.0, float(cfg.get("duration", 5.5)))
+            frames = vcache.get_frames(vp, st, du, W, H, crop_letterbox=False, fit_mode="cover")
+            nf = len(frames)
+            self.clips.append({
+                "index": ci,
+                "label": cfg.get("label", f"HIGHLIGHT {ci+1:02d}"),
+                "frames": frames,
+                "nf": nf,
+                "start_f": acc_f,
+                "end_f": acc_f + max(1, nf - self.xfade_frames),
+            })
+            acc_f += max(1, nf - self.xfade_frames)
+        self.total_f = max(1, acc_f)
+
+    def _ken_burns(self, im: Image.Image, frac: float, zoom_max: float = 1.036) -> Image.Image:
+        sc = 1.0 + (zoom_max - 1.0) * max(0.0, min(1.0, frac))
+        if sc <= 1.002:
+            return im.copy()
+        cw = int(W / sc)
+        ch = int(H / sc)
+        x0 = (W - cw) // 2
+        y0 = (H - ch) // 2
+        return im.crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.Resampling.BILINEAR)
+
+    def render_frame(self, global_f: int) -> tuple[Image.Image, int, int, str]:
+        if not self.clips:
+            return Image.new("RGB", (W, H), BG_DARK), 0, 0, ""
+        gf = global_f % self.total_f
+        chosen = self.clips[-1]
+        for c in self.clips:
+            if c["start_f"] <= gf < c["end_f"]:
+                chosen = c
+                break
+        lf = gf - chosen["start_f"]
+        nf = chosen["nf"]
+        frac = lf / max(1, nf)
+        base = self._ken_burns(chosen["frames"][min(nf - 1, lf)], frac)
+
+        # Smooth crossfade + warm champagne-gold anamorphic shutter flash at cut boundary
+        if lf < self.xfade_frames and len(self.clips) > 1:
+            prev_c = self.clips[(chosen["index"] - 1) % len(self.clips)]
+            pf = min(prev_c["nf"] - 1, max(0, prev_c["nf"] - self.xfade_frames + lf))
+            prev_im = self._ken_burns(prev_c["frames"][pf], 1.0)
+            alpha = (lf + 1) / float(self.xfade_frames + 1)
+            base = Image.blend(prev_im, base, alpha)
+            # Subtle warm anamorphic horizontal flash peak right at cut center
+            flash = math.sin(math.pi * alpha) * 0.42
+            if flash > 0.04:
+                ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                od = ImageDraw.Draw(ov, "RGBA")
+                cy = int(H * 0.46)
+                band_h = int(140 * flash)
+                od.rectangle((0, cy - band_h, W, cy + band_h), fill=(255, 224, 160, int(65 * flash)))
+                od.rectangle((0, cy - 8, W, cy + 8), fill=(255, 244, 214, int(145 * flash)))
+                base = Image.alpha_composite(base.convert("RGBA"), ov).convert("RGB")
+
+        return base, chosen["index"], len(self.clips), chosen["label"]
+
+
+def composite_animated_rgba(
+    base_rgb: Image.Image,
+    overlay_rgba: Image.Image,
+    t_sec: float,
+    slide_dy: int = 34,
+    fade_dur: float = 0.65,
+) -> Image.Image:
+    """Composite an RGBA plate over RGB base with smooth ease-out-cubic slide + opacity reveal."""
+    p = min(1.0, max(0.0, t_sec / max(0.05, fade_dur)))
+    ease = 1.0 - (1.0 - p) ** 3
+    dy = int(round(slide_dy * (1.0 - ease)))
+    if ease >= 0.998 and dy == 0:
+        return Image.alpha_composite(base_rgb.convert("RGBA"), overlay_rgba).convert("RGB")
+    ov = overlay_rgba
+    if ease < 0.998:
+        r, g, b, a = ov.split()
+        a = a.point(lambda px: int(px * ease))
+        ov = Image.merge("RGBA", (r, g, b, a))
+    canvas = base_rgb.convert("RGBA")
+    if dy != 0:
+        shifted = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        shifted.paste(ov, (0, dy))
+        ov = shifted
+    return Image.alpha_composite(canvas, ov).convert("RGB")
+
+
+def draw_kinetic_intro_fx(
+    frame: Image.Image,
+    cur_s: float,
+    local_t: float,
+    reel_idx: int,
+    reel_total: int,
+    reel_label: str,
+    rms_val: float,
+    slots: dict[str, tuple[int, int, int, int]],
+    total_s: float,
+):
+    """Draw real-time animated HUD telemetry, traveling gold shimmer, and reactive 20-bar audio spectrum."""
+    d = ImageDraw.Draw(frame, "RGBA")
+
+    # 1. Live ARRI/Leica HUD inside hud_live slot: pulsing REC dot + ticking frame timecode + active reel label
+    if "slot:hud_live" in slots:
+        hx, hy, hw, hh = slots["slot:hud_live"]
+        pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(cur_s * 5.2))
+        f_mono = get_font(16, "semibold")
+        f_lbl = get_font(16, "medium")
+        # REC pill
+        d.rounded_rectangle((hx, hy + 2, hx + 216, hy + 32), radius=15, fill=(12, 15, 22, 195), outline=(255, 255, 255, 36), width=1)
+        d.ellipse((hx + 12, hy + 12, hx + 21, hy + 21), fill=(238, 72, 82, int(255 * pulse)))
+        ff = int((cur_s - int(cur_s)) * FPS)
+        tc_txt = f"REC  00:{int(cur_s//60):02d}:{int(cur_s%60):02d}:{ff:02d}"
+        d.text((hx + 29, hy + 7), tc_txt, fill=(244, 241, 234, 238), font=f_mono)
+        # Live highlight reel scene pill
+        if reel_total > 0 and reel_label:
+            tag_txt = f"REEL {reel_idx+1:02d}/{reel_total:02d} · {reel_label}"
+            tw = int(text_w(d, tag_txt, f_lbl))
+            px0 = hx + 228
+            d.rounded_rectangle((px0, hy + 2, px0 + tw + 30, hy + 32), radius=15, fill=(18, 20, 28, 195), outline=(223, 177, 100, 145), width=1)
+            d.text((px0 + 15, hy + 6), tag_txt, fill=(243, 209, 146, 248), font=f_lbl)
+
+    # 2. Traveling golden specular shimmer sweep across the hero gold accent rule
+    if "slot:gold_rule" in slots:
+        rx, ry, rw, rh = slots["slot:gold_rule"]
+        cycle = (cur_s % 2.4) / 2.4
+        sx = rx + int(rw * cycle)
+        beam_w = 110
+        x0 = max(rx, sx - beam_w // 2)
+        x1 = min(rx + rw, sx + beam_w // 2)
+        if x1 > x0:
+            d.rectangle((x0, ry - 1, x1, ry + rh + 1), fill=(255, 240, 200, 150))
+            cx0 = max(rx, sx - 18)
+            cx1 = min(rx + rw, sx + 18)
+            d.rectangle((cx0, ry - 2, cx1, ry + rh + 2), fill=(255, 252, 238, 245))
+
+    # 3. Real-time 20-bar champagne-gold audio spectrum visualizer (top-right below brand pill)
+    n_bars = 20
+    bar_w = 4
+    bar_gap = 4
+    tot_w = n_bars * bar_w + (n_bars - 1) * bar_gap
+    ex0 = W - 56 - tot_w
+    ey_base = 122
+    max_bh = 34
+    d.rounded_rectangle((ex0 - 12, ey_base - max_bh - 8, ex0 + tot_w + 12, ey_base + 8), radius=10, fill=(10, 12, 18, 158), outline=(255, 255, 255, 28), width=1)
+    for bi in range(n_bars):
+        # Bell curve across frequency bins + dynamic harmonic wave modulated by real WAV RMS
+        bell = math.sin(math.pi * (bi + 0.5) / n_bars)
+        wave_mod = 0.52 + 0.48 * math.sin(cur_s * (6.8 + bi * 0.7) + bi * 0.9)
+        h_val = max(4, int(max_bh * (0.14 + 0.86 * rms_val * bell * wave_mod)))
+        bx = ex0 + bi * (bar_w + bar_gap)
+        col = (243, 209, 146, 235) if bi % 3 != 0 else (122, 208, 238, 220)
+        d.rounded_rectangle((bx, ey_base - h_val, bx + bar_w, ey_base), radius=2, fill=col)
+
+    draw_v3_progress_line(frame, cur_s, total_s)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--script", required=True)
     ap.add_argument("--manifest", help="Path to tts_manifest.json (required unless --validate-only)")
     ap.add_argument("--out-mp4", help="Output MP4 path (required unless --validate-only)")
+    ap.add_argument("--renderer", choices=["html", "pil"], default="html", help="UI rendering engine: html (v3.5 cinema suite, default) or pil (legacy v2)")
     ap.add_argument("--validate-only", action="store_true", help="Validate JSON schema, assets, and narration guardrails only")
     args = ap.parse_args()
 
@@ -1101,6 +1420,7 @@ def main():
 
     master_wav = out_mp4.with_suffix(".master.wav")
     mix_audio(timeline, total_sec, spec, master_wav)
+    rms_env = compute_frame_rms_envelope(master_wav, FPS, total_frames)
 
     audio_waves: dict[str, tuple[list[float], list[float]]] = {}
     for seg in spec["segments"]:
@@ -1113,6 +1433,17 @@ def main():
 
     vcache = VideoClipCache(letterbox_crop=spec.get("letterboxCrop", "auto"))
     icache = ImageCache()
+    use_html = (args.renderer == "html")
+    html_sess = None
+    ambient_default = None
+    if use_html:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import html_ui_renderer as hr  # noqa: E402
+        html_sess = hr.HtmlRenderSession()
+        for k, p in (spec.get("assets") or {}).items():
+            if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and os.path.exists(p):
+                ambient_default = p
+                break
 
     ffmpeg_cmd = [
         "ffmpeg", "-y", "-v", "error",
@@ -1132,6 +1463,9 @@ def main():
     _f_tc = get_font(18, "medium")
 
     def update_header_bar(canvas: Image.Image, cur_s: float):
+        if use_html:
+            draw_v3_progress_line(canvas, cur_s, total_sec)
+            return
         d = ImageDraw.Draw(canvas, "RGBA")
         tc = f"{int(cur_s//60):02d}:{int(cur_s%60):02d} / {int(total_sec//60):02d}:{int(total_sec%60):02d}"
         tc_w = int(text_w(d, tc, _f_tc))
@@ -1147,137 +1481,291 @@ def main():
         d.text((tc_x, 16), tc, fill=TEXT_SEC, font=_f_tc)
 
     frames_written = 0
-    for idx, item in enumerate(timeline, 1):
+    kinetic_reels: dict[str, KineticReelPlayer] = {}
+    kinetic_chromes: dict[str, tuple[Image.Image, dict[str, tuple[int, int, int, int]]]] = {}
+    try:
+      for idx, item in enumerate(timeline, 1):
         seg = item["seg"]
         cue = item["cue"]
         layout = seg["layout"]
         nf = item["nFrames"]
         dur = item["duration"]
-        print(f"  [{idx:02d}/{len(timeline):02d}] Rendering {seg['id']} ({layout}) {dur:.2f}s ({nf}f)...", flush=True)
+        print(f"  [{idx:02d}/{len(timeline):02d}] Rendering {seg['id']} ({layout}, {args.renderer}) {dur:.2f}s ({nf}f)...", flush=True)
 
         main_frames = None
         top_frames = None
         bot_frames = None
         static_base = None
+        slots: dict[str, tuple[int, int, int, int]] = {}
+        cw_topbar = None
         takeaway_cache: dict[int, Image.Image] = {}
+        kinetic_hero_ov = None
+        kinetic_specs_cache: dict[int, tuple[Image.Image, dict[str, tuple[int, int, int, int]]]] = {}
+        kinetic_mode = False
+        amb = spec.get("assets", {}).get(seg.get("bgAssetKey", "")) or ambient_default
 
-        if layout == "title_overview":
-            static_base = render_title_overview(seg, item["cueIndex"], 0.0, item["startSec"], total_sec, spec, icache)
-        elif layout == "cinema_watch":
-            vk = cue.get("videoKey") or seg["videoKey"]
-            vp = spec["assets"][vk]
-            play_d = max(0.2, float(cue.get("pureWatchDuration") or 0.5))
-            main_frames = vcache.get_frames(vp, float(cue.get("videoStart", 0.0)), play_d, W, H, crop_letterbox=False, fit_mode="contain")
-        elif layout == "split_prompt":
-            vk = cue.get("videoKey") or seg["videoKey"]
-            vp = spec["assets"][vk]
-            crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
-            v0 = float(cue.get("videoStart", 0.0))
-            v1 = float(cue.get("videoEnd", v0 + 6.0))
-            main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), 1016, 436, crop_letterbox=crop_lb, fit_mode="cover")
-            static_base = render_split_prompt(seg, cue, item["startSec"], total_sec, spec, main_frames[0], icache)
-        elif layout == "asset_board":
-            vk = cue.get("videoKey") or seg["videoKey"]
-            vp = spec["assets"][vk]
-            crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
-            v0 = float(cue.get("videoStart", 0.0))
-            v1 = float(cue.get("videoEnd", v0 + 6.0))
-            main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), 680, 294, crop_letterbox=crop_lb, fit_mode="cover")
-            static_base = render_asset_board(seg, cue, item["startSec"], total_sec, spec, main_frames[0], icache)
-        elif layout == "ab_compare":
-            d_hint = float(cue.get("durationHint", 6.0))
-            top_frames = vcache.get_frames(
-                spec["assets"][seg["topVideoKey"]],
-                float(cue.get("topStart", 0.0)),
-                d_hint,
-                960,
-                404,
-                crop_letterbox=bool(seg.get("topCropLetterbox", False)),
-                fit_mode="cover",
-            )
-            bot_frames = vcache.get_frames(
-                spec["assets"][seg["bottomVideoKey"]],
-                float(cue.get("bottomStart", 0.0)),
-                d_hint,
-                960,
-                404,
-                crop_letterbox=bool(seg.get("bottomCropLetterbox", False)),
-                fit_mode="cover",
-            )
-            static_base = render_ab_compare(seg, cue, 0.0, item["startSec"], total_sec, spec, top_frames[0], bot_frames[0], icache)
-        elif layout == "audio_lab":
-            vk = cue.get("videoKey") or seg["finalVideoKey"]
-            vp = spec["assets"][vk]
-            v0 = float(cue.get("videoStart", 0.0))
-            v_dur = float(cue.get("pureWatchDuration") or max(0.5, float(cue.get("videoEnd", v0 + 6.0)) - v0))
-            main_frames = vcache.get_frames(vp, v0, v_dur, 1100, 472, crop_letterbox=bool(cue.get("cropLetterbox", False)), fit_mode="contain")
-            if not cue.get("pureWatchDuration"):
+        if use_html:
+            if layout == "title_overview":
+                use_kinetic = bool(seg.get("kineticIntro", True)) and (bool(seg.get("reelClips")) or ("final_mp4" in (spec.get("assets") or {})))
+                if use_kinetic:
+                    kinetic_mode = True
+                    sid = seg["id"]
+                    if sid not in kinetic_reels:
+                        kinetic_reels[sid] = KineticReelPlayer(spec, seg, vcache)
+                    if sid not in kinetic_chromes:
+                        ch_html = hr.build_kinetic_intro_chrome_html(spec, seg)
+                        kinetic_chromes[sid] = html_sess.render_plate(ch_html, transparent=True)
+                    _, slots = kinetic_chromes[sid]
+                    slots = dict(slots)
+                    if item["cueIndex"] == 0:
+                        hero_html = hr.build_kinetic_intro_hero_html(spec, seg)
+                        kinetic_hero_ov, h_slots = html_sess.render_plate(hero_html, transparent=True)
+                        slots.update(h_slots)
+                else:
+                    h_str = hr.build_title_overview_html(spec, seg, item["startSec"], total_sec, subtitle="", ambient_path=amb)
+                    static_base, slots = html_sess.render_plate(h_str)
+            elif layout == "cinema_watch":
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                play_d = max(0.2, float(cue.get("pureWatchDuration") or 0.5))
+                main_frames = vcache.get_frames(vp, float(cue.get("videoStart", 0.0)), play_d, W, H, crop_letterbox=False, fit_mode="contain")
+                cw_html = hr.build_cinema_watch_topbar_html(spec, seg, item["startSec"], total_sec)
+                cw_topbar, _ = html_sess.render_plate(cw_html, height=92)
+            elif layout == "split_prompt":
+                h_str = hr.build_split_prompt_html(
+                    spec, seg, cue, "", item["startSec"], total_sec, subtitle="",
+                    director_headline=cue.get("directorHeadline", ""),
+                    director_note=cue.get("directorNote", ""),
+                    ambient_path=amb,
+                )
+                static_base, slots = html_sess.render_plate(h_str)
+                sx, sy, sw, sh = slots["slot:main"]
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
+                v0 = float(cue.get("videoStart", 0.0))
+                v1 = float(cue.get("videoEnd", v0 + 6.0))
+                main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), sw, sh, crop_letterbox=crop_lb, fit_mode="cover")
+            elif layout == "asset_board":
+                h_str = hr.build_asset_board_html(spec, seg, cue, "", item["startSec"], total_sec, subtitle="", ambient_path=amb)
+                static_base, slots = html_sess.render_plate(h_str)
+                sx, sy, sw, sh = slots["slot:main"]
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
+                v0 = float(cue.get("videoStart", 0.0))
+                v1 = float(cue.get("videoEnd", v0 + 6.0))
+                main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), sw, sh, crop_letterbox=crop_lb, fit_mode="cover")
+            elif layout == "ab_compare":
+                h_str = hr.build_ab_compare_html(spec, seg, cue, "", "", item["startSec"], total_sec, subtitle="", ambient_path=amb)
+                static_base, slots = html_sess.render_plate(h_str)
+                tx, ty, tw, th = slots["slot:top"]
+                bx, by, bw, bh = slots["slot:bot"]
+                d_hint = float(cue.get("durationHint", 6.0))
+                top_frames = vcache.get_frames(spec["assets"][seg["topVideoKey"]], float(cue.get("topStart", 0.0)), d_hint, tw, th, crop_letterbox=bool(seg.get("topCropLetterbox", False)), fit_mode="cover")
+                bot_frames = vcache.get_frames(spec["assets"][seg["bottomVideoKey"]], float(cue.get("bottomStart", 0.0)), d_hint, bw, bh, crop_letterbox=bool(seg.get("bottomCropLetterbox", False)), fit_mode="cover")
+            elif layout == "audio_lab":
                 rw, fw = audio_waves[seg["id"]]
-                static_base = render_audio_lab(seg, cue, 0.0, dur, item["startSec"], total_sec, spec, main_frames[0], rw, fw)
+                h_str = hr.build_audio_lab_html(spec, seg, cue, "", rw, fw, -1.0, item["startSec"], total_sec, subtitle="", ambient_path=amb)
+                static_base, slots = html_sess.render_plate(h_str)
+                sx, sy, sw, sh = slots["slot:main"]
+                vk = cue.get("videoKey") or seg["finalVideoKey"]
+                vp = spec["assets"][vk]
+                v0 = float(cue.get("videoStart", 0.0))
+                v_dur = float(cue.get("pureWatchDuration") or max(0.5, float(cue.get("videoEnd", v0 + 6.0)) - v0))
+                main_frames = vcache.get_frames(vp, v0, v_dur, sw, sh, crop_letterbox=bool(cue.get("cropLetterbox", False)), fit_mode="contain")
+        else:
+            if layout == "title_overview":
+                static_base = render_title_overview(seg, item["cueIndex"], 0.0, item["startSec"], total_sec, spec, icache)
+            elif layout == "cinema_watch":
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                play_d = max(0.2, float(cue.get("pureWatchDuration") or 0.5))
+                main_frames = vcache.get_frames(vp, float(cue.get("videoStart", 0.0)), play_d, W, H, crop_letterbox=False, fit_mode="contain")
+            elif layout == "split_prompt":
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
+                v0 = float(cue.get("videoStart", 0.0))
+                v1 = float(cue.get("videoEnd", v0 + 6.0))
+                main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), 1016, 436, crop_letterbox=crop_lb, fit_mode="cover")
+                static_base = render_split_prompt(seg, cue, item["startSec"], total_sec, spec, main_frames[0], icache)
+            elif layout == "asset_board":
+                vk = cue.get("videoKey") or seg["videoKey"]
+                vp = spec["assets"][vk]
+                crop_lb = bool(cue.get("cropLetterbox", seg.get("cropLetterbox", False)))
+                v0 = float(cue.get("videoStart", 0.0))
+                v1 = float(cue.get("videoEnd", v0 + 6.0))
+                main_frames = vcache.get_frames(vp, v0, max(0.5, v1 - v0), 680, 294, crop_letterbox=crop_lb, fit_mode="cover")
+                static_base = render_asset_board(seg, cue, item["startSec"], total_sec, spec, main_frames[0], icache)
+            elif layout == "ab_compare":
+                d_hint = float(cue.get("durationHint", 6.0))
+                top_frames = vcache.get_frames(spec["assets"][seg["topVideoKey"]], float(cue.get("topStart", 0.0)), d_hint, 960, 404, crop_letterbox=bool(seg.get("topCropLetterbox", False)), fit_mode="cover")
+                bot_frames = vcache.get_frames(spec["assets"][seg["bottomVideoKey"]], float(cue.get("bottomStart", 0.0)), d_hint, 960, 404, crop_letterbox=bool(seg.get("bottomCropLetterbox", False)), fit_mode="cover")
+                static_base = render_ab_compare(seg, cue, 0.0, item["startSec"], total_sec, spec, top_frames[0], bot_frames[0], icache)
+            elif layout == "audio_lab":
+                vk = cue.get("videoKey") or seg["finalVideoKey"]
+                vp = spec["assets"][vk]
+                v0 = float(cue.get("videoStart", 0.0))
+                v_dur = float(cue.get("pureWatchDuration") or max(0.5, float(cue.get("videoEnd", v0 + 6.0)) - v0))
+                main_frames = vcache.get_frames(vp, v0, v_dur, 1100, 472, crop_letterbox=bool(cue.get("cropLetterbox", False)), fit_mode="contain")
+                if not cue.get("pureWatchDuration"):
+                    rw, fw = audio_waves[seg["id"]]
+                    static_base = render_audio_lab(seg, cue, 0.0, dur, item["startSec"], total_sec, spec, main_frames[0], rw, fw)
 
         try:
             for f_i in range(nf):
                 local_t = f_i / FPS
                 cur_s = item["startSec"] + local_t
 
-                if layout == "title_overview":
-                    frame = static_base.copy()
-                    update_header_bar(frame, cur_s)
-                elif layout == "cinema_watch":
-                    spd = float(cue.get("videoSpeed", 1.0))
-                    src_i = 0 if spd == 0 else min(len(main_frames) - 1, int(f_i * spd))
-                    frame = render_cinema_watch(seg, cue, local_t, cur_s, total_sec, spec, main_frames[src_i])
-                elif layout == "split_prompt":
-                    src_i = f_i % len(main_frames)
-                    frame = static_base.copy()
-                    frame.paste(main_frames[src_i], (32, 76))
-                    if cue.get("shotBadge"):
-                        draw_pill(ImageDraw.Draw(frame, "RGBA"), 48, 90, cue["shotBadge"], ACCENTS["amber"], 18)
-                    update_header_bar(frame, cur_s)
-                elif layout == "asset_board":
-                    src_i = f_i % len(main_frames)
-                    frame = static_base.copy()
-                    frame.paste(main_frames[src_i], (32, 76))
-                    draw_pill(ImageDraw.Draw(frame, "RGBA"), 46, 88, "成片实景对照", ACCENTS["amber"], 17)
-                    update_header_bar(frame, cur_s)
-                elif layout == "ab_compare":
-                    t_i = f_i % len(top_frames)
-                    b_i = f_i % len(bot_frames)
-                    frame = static_base.copy()
-                    frame.paste(top_frames[t_i], (36, 120))
-                    frame.paste(bot_frames[b_i], (36, 586))
-                    d = ImageDraw.Draw(frame, "RGBA")
-                    lt = t_i / FPS
-                    for y0, acc_name, t0 in [(76, "rose", cue.get("topStart", 0.0)), (542, "emerald", cue.get("bottomStart", 0.0))]:
-                        tc_txt = f"{t0 + lt:04.1f}s"
-                        d.rounded_rectangle((32 + 968 - 96, y0 + 44 + 12, 32 + 968 - 14, y0 + 44 + 42), radius=6, fill=(8, 11, 18, 215))
-                        d.text((32 + 968 - 84, y0 + 44 + 15), tc_txt, fill=ACCENTS[acc_name], font=get_font(18, "semibold"))
-                    update_header_bar(frame, cur_s)
-                elif layout == "audio_lab":
-                    spd = float(cue.get("videoSpeed", 1.0))
-                    if cue.get("pureWatchDuration"):
-                        src_i = min(len(main_frames) - 1, f_i)
-                        rw, fw = audio_waves[seg["id"]]
-                        frame = render_audio_lab(seg, cue, local_t, float(cue["pureWatchDuration"]), cur_s, total_sec, spec, main_frames[src_i], rw, fw)
+                if use_html:
+                    if layout == "title_overview":
+                        if kinetic_mode:
+                            sid = seg["id"]
+                            reel = kinetic_reels[sid]
+                            chrome_ov, _ = kinetic_chromes[sid]
+                            bg_rgb, r_idx, r_tot, r_lbl = reel.render_frame(frames_written)
+                            frame = Image.alpha_composite(bg_rgb.convert("RGBA"), chrome_ov).convert("RGB")
+                            frame_slots = dict(slots)
+                            if item["cueIndex"] == 0 and kinetic_hero_ov is not None:
+                                frame = composite_animated_rgba(frame, kinetic_hero_ov, local_t, slide_dy=40, fade_dur=0.72)
+                            else:
+                                n_m = max(1, len(seg.get("metrics", [])))
+                                frac_m = local_t / max(0.1, item["speechDur"] or dur)
+                                a_idx = min(n_m - 1, int(frac_m / max(0.01, 0.90 / n_m)))
+                                if a_idx not in kinetic_specs_cache:
+                                    sp_html = hr.build_kinetic_intro_specs_html(spec, seg, active_idx=a_idx)
+                                    kinetic_specs_cache[a_idx] = html_sess.render_plate(sp_html, transparent=True)
+                                sp_ov, sp_slots = kinetic_specs_cache[a_idx]
+                                frame_slots.update(sp_slots)
+                                frame = composite_animated_rgba(frame, sp_ov, local_t, slide_dy=30, fade_dur=0.60)
+                            rms_v = rms_env[frames_written] if frames_written < len(rms_env) else 0.25
+                            draw_kinetic_intro_fx(frame, cur_s, local_t, r_idx, r_tot, r_lbl, rms_v, frame_slots, total_sec)
+                        else:
+                            frame = static_base.copy()
+                            draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "cinema_watch":
+                        spd = float(cue.get("videoSpeed", 1.0))
+                        src_i = 0 if spd == 0 else min(len(main_frames) - 1, int(f_i * spd))
+                        frame = main_frames[src_i].copy()
+                        frame.paste(cw_topbar, (0, 0))
+                        draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "split_prompt":
+                        src_i = f_i % len(main_frames)
+                        frame = static_base.copy()
+                        rect = slots["slot:main"]
+                        frame.paste(main_frames[src_i], (rect[0], rect[1]))
+                        draw_v3_reticles(frame, rect, badge=cue.get("shotBadge", ""), badge_color="gold")
+                        draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "asset_board":
+                        src_i = f_i % len(main_frames)
+                        frame = static_base.copy()
+                        rect = slots["slot:main"]
+                        frame.paste(main_frames[src_i], (rect[0], rect[1]))
+                        draw_v3_reticles(frame, rect, badge="成片实景对照", badge_color="gold")
+                        draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "ab_compare":
+                        t_i = f_i % len(top_frames)
+                        b_i = f_i % len(bot_frames)
+                        frame = static_base.copy()
+                        rt = slots["slot:top"]
+                        rb = slots["slot:bot"]
+                        frame.paste(top_frames[t_i], (rt[0], rt[1]))
+                        frame.paste(bot_frames[b_i], (rb[0], rb[1]))
+                        draw_v3_reticles(frame, rt)
+                        draw_v3_reticles(frame, rb)
+                        draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "audio_lab":
+                        spd = float(cue.get("videoSpeed", 1.0))
+                        src_i = min(len(main_frames) - 1, f_i) if cue.get("pureWatchDuration") else (0 if spd == 0 else (f_i % len(main_frames)))
+                        frame = static_base.copy()
+                        rect = slots["slot:main"]
+                        frame.paste(main_frames[src_i], (rect[0], rect[1]))
+                        active_tr = cue.get("activeTrack", "raw")
+                        is_raw = (active_tr == "raw")
+                        lbl = "ON AIR · 模型直出干声（零配乐）" if is_raw else "ON AIR · 终剪成片混音"
+                        draw_v3_reticles(frame, rect, badge=lbl if cue.get("pureWatchDuration") else "", badge_color="cyan" if is_raw else "gold")
+                        if cue.get("pureWatchDuration"):
+                            rw, fw = audio_waves[seg["id"]]
+                            pf = min(1.0, max(0.0, local_t / max(0.1, float(cue["pureWatchDuration"]))))
+                            if is_raw and "wave:raw" in slots:
+                                draw_v3_wave_overlay(frame, slots["wave:raw"], rw, pf, (114, 184, 212))
+                            elif (not is_raw) and "wave:final" in slots:
+                                draw_v3_wave_overlay(frame, slots["wave:final"], fw, pf, (223, 177, 100))
+                        draw_v3_progress_line(frame, cur_s, total_sec)
+                    elif layout == "takeaway_card":
+                        n_r = max(1, len(seg.get("rules", [])))
+                        frac = local_t / max(0.1, item["speechDur"] or dur)
+                        active_idx = min(n_r - 1, int(frac / max(0.01, 0.88 / n_r)))
+                        if active_idx not in takeaway_cache:
+                            tk_html = hr.build_takeaway_html(spec, seg, active_idx, cur_s, total_sec, subtitle="", ambient_path=amb)
+                            takeaway_cache[active_idx], _ = html_sess.render_plate(tk_html)
+                        frame = takeaway_cache[active_idx].copy()
+                        draw_v3_progress_line(frame, cur_s, total_sec)
                     else:
-                        src_i = 0 if spd == 0 else (f_i % len(main_frames))
+                        frame = Image.new("RGB", (W, H), BG_DARK)
+                else:
+                    if layout == "title_overview":
+                        frame = static_base.copy()
+                        update_header_bar(frame, cur_s)
+                    elif layout == "cinema_watch":
+                        spd = float(cue.get("videoSpeed", 1.0))
+                        src_i = 0 if spd == 0 else min(len(main_frames) - 1, int(f_i * spd))
+                        frame = render_cinema_watch(seg, cue, local_t, cur_s, total_sec, spec, main_frames[src_i])
+                    elif layout == "split_prompt":
+                        src_i = f_i % len(main_frames)
                         frame = static_base.copy()
                         frame.paste(main_frames[src_i], (32, 76))
+                        if cue.get("shotBadge"):
+                            draw_pill(ImageDraw.Draw(frame, "RGBA"), 48, 90, cue["shotBadge"], ACCENTS["amber"], 18)
                         update_header_bar(frame, cur_s)
-                elif layout == "takeaway_card":
-                    n_r = max(1, len(seg.get("rules", [])))
-                    frac = local_t / max(0.1, item["speechDur"] or dur)
-                    active_idx = min(n_r - 1, int(frac / max(0.01, 0.88 / n_r)))
-                    if active_idx not in takeaway_cache:
-                        takeaway_cache[active_idx] = render_takeaway_card(seg, local_t, item["speechDur"] or dur, cur_s, total_sec, spec)
-                    frame = takeaway_cache[active_idx].copy()
-                    update_header_bar(frame, cur_s)
-                else:
-                    frame = Image.new("RGB", (W, H), BG_DARK)
+                    elif layout == "asset_board":
+                        src_i = f_i % len(main_frames)
+                        frame = static_base.copy()
+                        frame.paste(main_frames[src_i], (32, 76))
+                        draw_pill(ImageDraw.Draw(frame, "RGBA"), 46, 88, "成片实景对照", ACCENTS["amber"], 17)
+                        update_header_bar(frame, cur_s)
+                    elif layout == "ab_compare":
+                        t_i = f_i % len(top_frames)
+                        b_i = f_i % len(bot_frames)
+                        frame = static_base.copy()
+                        frame.paste(top_frames[t_i], (36, 120))
+                        frame.paste(bot_frames[b_i], (36, 586))
+                        d = ImageDraw.Draw(frame, "RGBA")
+                        lt = t_i / FPS
+                        for y0, acc_name, t0 in [(76, "rose", cue.get("topStart", 0.0)), (542, "emerald", cue.get("bottomStart", 0.0))]:
+                            tc_txt = f"{t0 + lt:04.1f}s"
+                            d.rounded_rectangle((32 + 968 - 96, y0 + 44 + 12, 32 + 968 - 14, y0 + 44 + 42), radius=6, fill=(8, 11, 18, 215))
+                            d.text((32 + 968 - 84, y0 + 44 + 15), tc_txt, fill=ACCENTS[acc_name], font=get_font(18, "semibold"))
+                        update_header_bar(frame, cur_s)
+                    elif layout == "audio_lab":
+                        spd = float(cue.get("videoSpeed", 1.0))
+                        if cue.get("pureWatchDuration"):
+                            src_i = min(len(main_frames) - 1, f_i)
+                            rw, fw = audio_waves[seg["id"]]
+                            frame = render_audio_lab(seg, cue, local_t, float(cue["pureWatchDuration"]), cur_s, total_sec, spec, main_frames[src_i], rw, fw)
+                        else:
+                            src_i = 0 if spd == 0 else (f_i % len(main_frames))
+                            frame = static_base.copy()
+                            frame.paste(main_frames[src_i], (32, 76))
+                            update_header_bar(frame, cur_s)
+                    elif layout == "takeaway_card":
+                        n_r = max(1, len(seg.get("rules", [])))
+                        frac = local_t / max(0.1, item["speechDur"] or dur)
+                        active_idx = min(n_r - 1, int(frac / max(0.01, 0.88 / n_r)))
+                        if active_idx not in takeaway_cache:
+                            takeaway_cache[active_idx] = render_takeaway_card(seg, local_t, item["speechDur"] or dur, cur_s, total_sec, spec)
+                        frame = takeaway_cache[active_idx].copy()
+                        update_header_bar(frame, cur_s)
+                    else:
+                        frame = Image.new("RGB", (W, H), BG_DARK)
 
                 if item["chunks"] and not cue.get("hideSubtitles") and local_t <= item["speechDur"] + 0.15:
                     sub = chunk_for_progress(item["chunks"], min(1.0, local_t / max(0.1, item["speechDur"])))
-                    draw_subtitle(frame, sub)
+                    if use_html:
+                        draw_v3_subtitle(frame, sub)
+                    else:
+                        draw_subtitle(frame, sub)
 
                 proc.stdin.write(frame.tobytes())
                 frames_written += 1
@@ -1285,6 +1773,9 @@ def main():
             for vf in (main_frames, top_frames, bot_frames):
                 if vf is not None and hasattr(vf, "close"):
                     vf.close()
+    finally:
+        if html_sess is not None:
+            html_sess.close()
 
     proc.stdin.close()
     ret = proc.wait()

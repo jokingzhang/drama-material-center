@@ -17,6 +17,7 @@ checking video-shot-prompt-v2 prompts for cinematic craft and anti-PPT defects:
  10. DIALOGUE_DUPLICATE_IN_SOUND (WARN): Same verbatim dialogue line repeated in both picture and sound fields (P06-C)
  11. NEGATIVE_STACKING_RISK (WARN): Dense stacking of negative prohibitions inside one shot (P04/P07)
  12. LITERAL_FREEZE_RISK (WARN): Literal freeze/blur-prone action metaphors such as "化作一道光" or "定在半空"
+ 13. CHOPPY_FRAGMENTATION (WARN): Over-fragmented rapid short cuts (<2.5s) in non-combat/non-montage units
 """
 
 from __future__ import annotations
@@ -61,7 +62,10 @@ LITERAL_FREEZE_RE = re.compile(r"(?:化作一道光|化作残影|化作烟雾|�
 
 STATIC_CAMERA_RE = re.compile(r"(?:固定机位|固定镜头|固定反打|固定正打|固定拍|固定肩上|稳住[^，。；]*焦点|保持固定|静止机位)")
 CAMERA_MOTION_RE = re.compile(
-    r"(?:缓推|慢推|推近|推进|推镜|拉远|后拉|拉镜|横移|侧移|跟拍|跟随|摇向|摇镜|微摇|急摇|甩镜|环绕|绕行|升降|升镜|降镜|手持|呼吸感晃动|变焦|移焦|焦点从|焦点转|焦点移|焦点切|跟移|轨道|俯冲)"
+    r"(?:缓推|慢推|推近|推进|推镜|拉远|后拉|拉镜|横移|侧移|跟拍|跟随|摇向|摇镜|微摇|急摇|甩镜|环绕|绕行|绕肩|升降|升镜|降镜|手持|呼吸感晃动|变焦|移焦|焦点从|焦点转|焦点移|焦点切|跟移|轨道|俯冲|一镜到底|连续长镜|滚转|贴地滑铲)"
+)
+ACTION_MICRO_CUT_RE = re.compile(
+    r"(?:蓄力|打斗|格斗|交锋|挥拳|格挡|闪避|飞踢|踢击|劈砍|斩击|弹射|喷丝|追逐|追击|爆炸|撞击|冲击波|蒙太奇|快剪|片头)"
 )
 
 BLOCKING_ACTION_RE = re.compile(
@@ -471,6 +475,45 @@ def check_unit(
                     "CONSECUTIVE_FLAT_SHOTS",
                     loc3,
                     f"连续 3 镜均为固定机位「{s1}」，景别与运镜缺乏变化。",
+                )
+            )
+
+    # 3f. Anti-choppy-fragmentation guard (balances anti-PPT; exempts intentional combat/montage micro-cuts)
+    unit_action_ctx = (
+        unit.atmosphere
+        + "\n"
+        + "\n".join(f"{s.title}\n{s.camera}\n{strip_dialogue(s.picture)}" for s in unit.shots)
+    )
+    is_intentional_microcut = bool(ACTION_MICRO_CUT_RE.search(unit_action_ctx))
+    if not is_intentional_microcut and len(unit.shots) >= 4:
+        max_short_run = 0
+        cur_run = 0
+        run_end_loc = unit_name
+        for s in unit.shots:
+            if s.duration < 2.5:
+                cur_run += 1
+                if cur_run > max_short_run:
+                    max_short_run = cur_run
+                    run_end_loc = f"{unit_name}::镜头{s.index}({s.start:.1f}s–{s.end:.1f}s)"
+            else:
+                cur_run = 0
+        avg_dur = sum(s.duration for s in unit.shots) / len(unit.shots)
+        if max_short_run >= 4:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "CHOPPY_FRAGMENTATION",
+                    run_end_loc,
+                    f"非动作高潮/非蒙太奇单元内连续出现 {max_short_run} 颗短于 2.5s 的碎切镜头（均长 {avg_dur:.1f}s），易导致画面跳切零碎；建议合并为 8–30s 连续长镜（无硬切声明 + 地标接力/前景擦镜/听声转焦）或拉稳至 3–7s 常规叙事镜。",
+                )
+            )
+        elif len(unit.shots) >= 6 and avg_dur < 2.6:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "CHOPPY_FRAGMENTATION",
+                    unit_name,
+                    f"非动作高潮/非蒙太奇单元拆成 {len(unit.shots)} 镜且平均仅 {avg_dur:.1f}s/镜，切镜过碎；建议用双层景深、镜内调度或一镜到底合并连续动作与对白。",
                 )
             )
 
