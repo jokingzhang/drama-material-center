@@ -18,6 +18,7 @@ checking video-shot-prompt-v2 prompts for cinematic craft and anti-PPT defects:
  11. NEGATIVE_STACKING_RISK (WARN): Dense stacking of negative prohibitions inside one shot (P04/P07)
  12. LITERAL_FREEZE_RISK (WARN): Literal freeze/blur-prone action metaphors such as "化作一道光" or "定在半空"
  13. CHOPPY_FRAGMENTATION (WARN): Over-fragmented rapid short cuts (<2.5s) in non-combat/non-montage units
+ 14. FAKE_SPLIT_ONE_TAKE (FAIL): Prompt declares a full/continuous one-take ("全段一镜到底"/"全部为一个连续长镜头"/"不作为剪辑点") yet splits that continuous take into multiple ### sub-blocks or "进度N" headings
 """
 
 from __future__ import annotations
@@ -59,6 +60,8 @@ META_LEAK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 NEGATIVE_PROHIBITION_RE = re.compile(r"(?:不要|切勿|切忌|禁止|严禁|不许|不准|不得|不允许|别让|别把|别再)")
 LITERAL_FREEZE_RE = re.compile(r"(?:化作一道光|化作残影|化作烟雾|定在半空|仿佛一切静止|时间仿佛静止|子弹时间|升格慢放)")
+FULL_ONE_TAKE_DECL_RE = re.compile(r"(?:全部为一个连续长镜头|全段一镜到底|全段为一个连续长镜头|不作为剪辑点)")
+FAKE_PROGRESS_HEADING_RE = re.compile(r"^###\s*.*(?:进度\s*\d+|连续不切)", re.MULTILINE)
 
 STATIC_CAMERA_RE = re.compile(r"(?:固定机位|固定镜头|固定反打|固定正打|固定拍|固定肩上|稳住[^，。；]*焦点|保持固定|静止机位)")
 CAMERA_MOTION_RE = re.compile(
@@ -289,7 +292,28 @@ def check_unit(
     issues: list[Issue] = []
     unit_name = unit.path.name
 
-    # 1. Timeline integrity
+    # 1. Timeline integrity & anti-fake-split one-take guard
+    timeline_section = unit.raw_text.split("【多分镜时间轴】", 1)[1] if "【多分镜时间轴】" in unit.raw_text else unit.raw_text
+    h3_count = len(re.findall(r"^###\s+", timeline_section, re.MULTILINE))
+    if FAKE_PROGRESS_HEADING_RE.search(timeline_section):
+        issues.append(
+            Issue(
+                "FAIL",
+                "FAKE_SPLIT_ONE_TAKE",
+                unit_name,
+                "检测到一镜到底被伪拆成「### ...进度N / 连续不切」子标题块；一镜到底必须合并为单一镜头块（### 0.0s–Xs｜镜头1：...），内部用自然段顺叙推进，严禁出现子标题与分隔线。",
+            )
+        )
+    elif FULL_ONE_TAKE_DECL_RE.search(unit.raw_text) and h3_count > 1:
+        issues.append(
+            Issue(
+                "FAIL",
+                "FAKE_SPLIT_ONE_TAKE",
+                unit_name,
+                f"正文声明了全段一镜到底/不作为剪辑点，但时间轴内仍拆出了 {h3_count} 个 ### 镜头块；全段一镜到底只允许保留 1 个标准镜头块，避免模型按块擅自切镜。",
+            )
+        )
+
     if not unit.shots:
         issues.append(
             Issue("FAIL", "TIMELINE_INTEGRITY", unit_name, "未解析到【多分镜时间轴】下的标准镜头块（### 0.0s–Xs｜镜头N：标题）。")

@@ -322,6 +322,39 @@ class CinemaGateTests(unittest.TestCase):
             self.assertNotIn("CHOPPY_FRAGMENTATION", codes_combat)
             self.assertTrue(rep_combat["summary"]["passed"])
 
+    def test_fake_split_one_take_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bad = write_temp_prompt(
+                Path(td),
+                "U_BAD_ONETAKE.md",
+                """
+**总时长：18秒｜画幅：16:9｜全部为一个连续长镜头｜现场原声、无配乐和字幕｜场景：冰湖·晨**
+
+[整体场景与氛围]
+清晨卡伦湖漫天星雪。
+
+【多分镜时间轴】
+
+### 0.0s–9.0s｜进度1：尾帧接力环绕
+**景别与镜头运动：** 50mm 环绕跟滑。
+**画面与动作：** 白七七滑行汇报。
+**光影表现：** 暖金逆光。
+**音效：** 冰刀沙沙声。
+
+---
+
+### 9.0s–18.0s｜进度2：剥糖转场
+**景别与镜头运动：** 65mm 贴近跟滑。
+**画面与动作：** 白七七剥糖并松开糖纸。
+**光影表现：** 晨光侧照。
+**音效：** 糖纸扑棱声。
+""",
+            )
+            rep = mod.run_check([bad], profile="balanced")
+            codes = {i["code"] for i in rep["issues"]}
+            self.assertIn("FAKE_SPLIT_ONE_TAKE", codes)
+            self.assertFalse(rep["summary"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()
