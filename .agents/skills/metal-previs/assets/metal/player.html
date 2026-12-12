@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三维预演</title>
+<style>
+:root {
+  color-scheme:dark;
+  --accent:#98efdc; --edge:#344147; --muted:#a9bbc1;
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+  background:#0c1013; color:#f4f7f8;
+}
+* { box-sizing:border-box }
+body { margin:0 }
+main { max-width:1150px; margin:auto; padding:clamp(14px,2.5vw,32px) }
+header,nav,.row { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+header,nav { justify-content:space-between; gap:12px; margin-bottom:16px }
+h1 { font-size:clamp(20px,3vw,26px); margin:0 0 3px; overflow-wrap:anywhere }
+small,output,time { color:var(--muted); font:12px/1.6 ui-monospace,Menlo,monospace }
+output { color:var(--accent); white-space:nowrap }
+button,a,select {
+  color:inherit; font:inherit; text-decoration:none; cursor:pointer;
+  border:1px solid var(--edge); border-radius:7px; background:#192329;
+  padding:7px 12px; max-width:100%; overflow-wrap:anywhere
+}
+button:hover,a:hover,select:hover { border-color:var(--accent) }
+button:focus-visible,a:focus-visible,select:focus-visible { outline:2px solid white; outline-offset:3px }
+button[aria-pressed=true],a:first-child { color:#102a25; background:var(--accent); border-color:transparent }
+video { display:block; margin:0 auto 14px; width:100%; aspect-ratio:var(--shape); max-height:65vh; background:#050608; border-radius:9px; object-fit:contain }
+#chapters { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(188px,100%),1fr)); gap:12px }
+#chapters button { padding:0; text-align:left; overflow:hidden }
+#chapters button[aria-current=true] { outline:2px solid var(--accent); color:var(--accent) }
+#chapters span { display:block; padding:9px 10px }
+#chapters time { display:block; margin-top:4px }
+.thumb { position:relative; display:block; overflow:hidden; aspect-ratio:var(--shape); background:#070b0e }
+.thumb img { position:absolute; height:100%; top:0 }
+#note { border-left:2px solid var(--accent); padding-left:12px; margin:16px 0; overflow-wrap:anywhere }
+#error { color:#ffc395 }
+#error:empty { display:none }
+@media(min-width:820px) {
+  .portrait main { max-width:1010px }
+  .portrait article { display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,1fr); gap:24px }
+  .portrait video { max-height:78vh; width:auto; max-width:100% }
+  .portrait #chapters { grid-template-columns:repeat(auto-fill,minmax(124px,1fr)); max-height:55vh; overflow:auto; padding:4px }
+}
+@media(max-width:819px) {
+  #chapters { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .portrait #chapters { grid-template-columns:repeat(auto-fill,minmax(120px,1fr)) }
+  button,a,select { padding:6px 9px }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1 id="title"></h1><small id="info"></small></div>
+    <div id="downloads" class="row"></div>
+  </header>
+  <article>
+    <video id="film" controls playsinline preload="auto"></video>
+    <div>
+      <nav aria-label="预演控制">
+        <div class="row">
+          <select id="version" aria-label="同帧切换版本"></select>
+          <select id="speed" aria-label="播放速度">
+            <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+            <option selected value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+          </select>
+          <button id="all">从头播放</button>
+          <button id="prev" title="方向左键">上一帧</button>
+          <button id="next" title="方向右键">下一帧</button>
+          <button id="loop" aria-pressed="false">单镜循环</button>
+        </div>
+        <output id="frame" aria-label="当前帧和时间"></output>
+      </nav>
+      <p id="error" role="alert"></p>
+      <p id="note"></p>
+      <section id="chapters" aria-label="按当前预演分镜定位"></section>
+    </div>
+  </article>
+</main>
+<script id="config" type="application/json">__PREVIS_CONFIG__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const {title,width,height,fps,frames,shots,sources,strip} = JSON.parse(el('config').textContent);
+const video = el('film'), version = el('version'), speed = el('speed');
+const local = path => {
+  if (typeof path !== 'string' || !path || path.trim() !== path ||
+      /^(?:[a-z][a-z\d+.\-]*:|\/)|[\\\x00-\x1f]/i.test(path)) {
+    throw Error('请使用相对路径');
+  }
+  return path;
+};
+const pad = n => String(n).padStart(2,'0');
+const seconds = f => (f/fps).toFixed(3) + ' 秒';
+document.title = el('title').textContent = title;
+document.body.style.setProperty('--shape', width + '/' + height);
+if (width < height) document.body.classList.add('portrait');
+el('info').textContent = width + ' × ' + height + '　/　' + fps + ' 帧每秒　/　' +
+    seconds(frames) + '　/　' + shots.length + ' 镜';
+sources.forEach(({src,label,download},i) => {
+  const option = document.createElement('option');
+  option.value = String(i);
+  option.textContent = label;
+  version.appendChild(option);
+  if (download) {
+    const link = document.createElement('a');
+    link.textContent = '下载' + label;
+    link.href = local(src);
+    link.download = '';
+    el('downloads').appendChild(link);
+  }
+});
+version.disabled = sources.length < 2;
+version.value = '0';
+
+let pending = null, loop = -1, active = -1;
+const clamp = n => Math.min(frames-1,Math.max(0,n));
+const frame = () => pending ? pending.at : clamp(Math.floor(video.currentTime*fps + 0.001));
+function shotAt(f) {
+  const next = shots.findIndex(shot => shot.start > f);
+  return next < 0 ? shots.length-1 : next-1;
+}
+function setLoop(i) {
+  loop = i;
+  el('loop').setAttribute('aria-pressed',String(i >= 0));
+  el('loop').textContent = i < 0 ? '单镜循环' : '循环中 · ' + pad(i+1);
+}
+function go(f, play) {
+  const at = clamp(f);
+  if (pending) {
+    pending = {at, play};
+    return;
+  }
+  if (!play) video.pause();
+  // Seek just inside the frame to avoid rounding back to the previous sample.
+  video.currentTime = (at + 0.1) / fps;
+  if (play && video.paused) video.play().catch(error => {
+    if (error.name !== 'AbortError') el('error').textContent = '请点击画面上的播放键。';
+  });
+  show(at);
+}
+const cards = shots.map(({start,title},i) => {
+  const button = document.createElement('button');
+  const preview = document.createElement('b'), image = document.createElement('img');
+  preview.className = 'thumb';
+  image.alt = '';
+  image.src = local(strip);
+  image.style.width = shots.length*100 + '%';
+  image.style.left = -i*100 + '%';
+  preview.appendChild(image);
+  const label = document.createElement('span'), time = document.createElement('time');
+  label.textContent = pad(i+1) + '　' + title;
+  time.textContent = seconds(start) + ' · ' + start + ' 帧';
+  label.appendChild(time);
+  button.appendChild(preview);
+  button.appendChild(label);
+  button.onclick = () => {
+    if (loop >= 0) setLoop(i);
+    go(start,true);
+  };
+  el('chapters').appendChild(button);
+  return button;
+});
+function show(f) {
+  el('frame').value = f + ' / ' + (frames-1) + ' 帧　·　' + seconds(f);
+  const i = shotAt(f);
+  if (active !== i) {
+    if (active !== -1) cards[active].setAttribute('aria-current','false');
+    cards[i].setAttribute('aria-current','true');
+    el('note').textContent = shots[i].note || shots[i].title;
+    active = i;
+  }
+}
+function tick() {
+  const f = frame();
+  if (loop >= 0 && !video.paused && !video.seeking && shotAt(f) !== loop) go(shots[loop].start,true);
+  else show(f);
+  if (!video.paused && !video.ended) requestId = requestAnimationFrame(tick);
+}
+let requestId;
+video.onplay = () => {
+  el('error').textContent = '';
+  cancelAnimationFrame(requestId);
+  tick();
+};
+video.onseeked = video.onpause = () => show(frame());
+video.onended = () => {
+  if (loop >= 0) go(shots[loop].start,true);
+  else show(frames-1);
+};
+video.onerror = () => { el('error').textContent = '无法读取视频，请检查本地文件位置和编码。'; };
+version.onchange = () => {
+  pending = pending || {at:frame(), play:!video.paused && !video.ended};
+  video.pause();
+  el('error').textContent = '';
+  video.onloadedmetadata = () => {
+    if (!pending) return;
+    const {at,play} = pending;
+    pending = null;
+    video.playbackRate = Number(speed.value);
+    go(at,play);
+  };
+  video.src = local(sources[Number(version.value)].src);
+  video.load();
+};
+speed.onchange = () => { video.playbackRate = Number(speed.value); };
+el('all').onclick = () => { setLoop(-1); go(0,true); };
+el('loop').onclick = () => {
+  setLoop(loop < 0 ? shotAt(frame()) : -1);
+  if (loop >= 0) go(shots[loop].start,true);
+};
+function step(delta) {
+  setLoop(-1);
+  go(frame()+delta,false);
+}
+el('prev').onclick = () => step(-1);
+el('next').onclick = () => step(1);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('select,video,input') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    step(e.key === 'ArrowLeft' ? -1 : 1);
+  }
+});
+show(0);
+version.onchange();
+</script>
+</body>
+</html>

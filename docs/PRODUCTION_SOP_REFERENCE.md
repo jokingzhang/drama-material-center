@@ -21,8 +21,8 @@
 | 新女性角色从图库选脸或指定 RuiC 人像 ID | [女性角色图库选型](../.agents/skills/ruic-character-reference/SKILL.md)，衔接人物外形设计 | 元数据筛选后实际看图；只导入选中原图，不重挑已接受身份 |
 | 场景空间判档、俯视先行确认与前置全视角机位图 | [场景空间设计](../.agents/skills/scene-spatial-design/SKILL.md)，衔接 `ai-director` Stage 2/3 | 俯视布局图仅用于确认、Agent 推理与辅助出图，不喂给视频模型；未过俯视确认前不批量出机位图 |
 | 整场配乐进出、混音与复杂跨镜音轨 | [声音与配乐设计](../.agents/skills/sound-music-director/SKILL.md) | 不逐节点随机配乐，默认通过 LibTV 补齐缺失固定音色 |
-| 快速试机位、走位、节拍或白模平替 | [像素白模预演](../.agents/skills/pixel-previs/SKILL.md) | 内部预演不自动作为模型输入 |
-| 检查真实三维边界、接触或道具几何 | [Blender 白模](../.agents/skills/blender/SKILL.md) | 只做必要局部，不给普通对白配白模，不做四肢精修 |
+| 分镜预演、三维白模、动作特写、特效与运动参考 | [三维分镜预演](../.agents/skills/metal-previs/SKILL.md) | 默认本机 Metal 渲染，可复用旧版调整镜头。内部预演不自动作为模型输入。 |
+| 明确要求像素预演或像素风格试机位 | [像素白模预演](../.agents/skills/pixel-previs/SKILL.md) | 按指定范围检查走位、遮挡和节拍 |
 | LibTV 能力查询、生图、固定音色(`audio`)、节点与运行 | 已安装的 `libtv-cli` Skill 及当前 CLI 帮助 | 工具执行不代替故事和导演判断 |
 
 ---

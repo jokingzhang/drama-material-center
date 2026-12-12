@@ -70,7 +70,7 @@ Stage 1（导演决策） → Stage 2（调度预览 ★默认停靠点） → S
 | 整场配乐进出、混音与复杂跨镜音轨规划 | [sound-music-director](../sound-music-director/SKILL.md) |
 | LibTV 画布、生图、固定音色（`audio` 节点）与视频运行 | [libtv-cli](../libtv-cli/SKILL.md) |
 | 仅当用户明确指定由豆包担任创意作者时 | [doubao-creative-studio](../doubao-creative-studio/SKILL.md) |
-| 快速像素白模预演 / 复杂三维几何碰撞预演 | [pixel-previs](../pixel-previs/SKILL.md) / [blender](../blender/SKILL.md)（仅内部预演） |
+| 三维白模、分镜预演、动作特写、特效与运动参考视频 | 默认用 [metal-previs](../metal-previs/SKILL.md) 本地渲染。指定像素风格时用 [pixel-previs](../pixel-previs/SKILL.md)。内部预演不自动接入生成。 |
 | 成片剪辑、字幕与合成 | [jianying-editor](../jianying-editor/SKILL.md) |
 
 ---
