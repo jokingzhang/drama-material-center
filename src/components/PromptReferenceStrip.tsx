@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronUp, Copy, FileQuestion, Film, ImageIcon, ImageOff, Pause, Play, Volume2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { PromptReferencePreview } from "../types/story";
 import "./ReferenceMedia.css";
 
@@ -12,9 +12,9 @@ export function promptReferenceKindLabel(reference: PromptReference) {
   return "素材";
 }
 
-export function isPlayablePromptReference(reference: PromptReference) {
+export function isPlayablePromptReference(reference: PromptReference): reference is PromptReference & { url: string; kind: "image" | "audio" | "video" } {
   return reference.resolution === "RESOLVED" && Boolean(reference.url)
-    && (reference.kind === "image" || reference.kind === "audio");
+    && (reference.kind === "image" || reference.kind === "audio" || reference.kind === "video");
 }
 
 export function promptReferenceStatusLabel(status: string | undefined) {
@@ -43,19 +43,26 @@ function unavailableLabel(reference: PromptReference) {
   return labels[reference.resolution] ?? "暂不可预览";
 }
 
-function ReferenceCard({ reference, onOpen }: {
-  reference: PromptReference;
+interface ReferenceActions {
   onOpen: (reference: PromptReference, trigger: HTMLElement) => void;
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
+  onHover: (reference: PromptReference, event: PointerEvent<HTMLButtonElement>) => void;
+  onHoverEnd: () => void;
+}
+
+function ReferenceCard({ reference, onOpen, onHover, onHoverEnd }: ReferenceActions & { reference: PromptReference }) {
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const [videoDuration, setVideoDuration] = useState<number>();
   const [copiedToken, setCopiedToken] = useState(false);
   const [playing, setPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const available = isPlayablePromptReference(reference);
+  const isVideo = available && reference.kind === "video";
   const kind = promptReferenceKindLabel(reference);
+  const action = reference.kind === "audio" ? "试听" : isVideo ? "播放" : "查看";
   const label = reference.label || reference.reference;
-  const duration = typeof reference.durationSeconds === "number" && Number.isFinite(reference.durationSeconds)
-    ? `${reference.durationSeconds.toFixed(1)}s`
+  const seconds = videoDuration ?? reference.durationSeconds;
+  const duration = typeof seconds === "number" && Number.isFinite(seconds)
+    ? `${seconds.toFixed(1)}s`
     : undefined;
 
   useEffect(() => {
@@ -95,6 +102,47 @@ function ReferenceCard({ reference, onOpen }: {
     }
   }
 
+  function renderVisual() {
+    if (reference.kind === "image") {
+      return available && !thumbnailFailed
+        ? <img src={reference.url} alt="" loading="lazy" decoding="async" onError={() => setThumbnailFailed(true)} />
+        : <ImageOff size={24} />;
+    }
+    if (reference.kind === "video") {
+      if (!available || thumbnailFailed) return <Film size={24} />;
+      return (
+        <>
+          <video
+            src={reference.url}
+            preload="metadata"
+            muted
+            playsInline
+            tabIndex={-1}
+            onLoadedMetadata={({ currentTarget }) => {
+              setVideoDuration(currentTarget.duration);
+              if (currentTarget.duration > 0.05) currentTarget.currentTime = 0.05;
+            }}
+            onError={() => setThumbnailFailed(true)}
+          />
+          <span className="prompt-reference-video-play"><Play size={12} fill="currentColor" /></span>
+        </>
+      );
+    }
+    if (reference.kind === "audio") {
+      return (
+        <span className="prompt-reference-audio-badge">
+          <span className="prompt-reference-play-circle">
+            {playing ? <Pause size={15} /> : <Play size={15} />}
+          </span>
+          {playing
+            ? <span className="studio-eq-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+            : <Volume2 size={18} />}
+        </span>
+      );
+    }
+    return <FileQuestion size={24} />;
+  }
+
   return (
     <li className={`prompt-reference-item${available ? "" : " is-unavailable"}${playing ? " is-playing" : ""}`}>
       <div className="prompt-reference-card-shell">
@@ -102,8 +150,12 @@ function ReferenceCard({ reference, onOpen }: {
           type="button"
           className="prompt-reference-card"
           disabled={!available}
-          title={available ? `${label} · ${reference.version ?? "未标版本"}` : reference.reason ?? unavailableLabel(reference)}
-          aria-label={available ? `${reference.kind === "audio" ? "试听" : "查看"}${kind} ${reference.reference}：${label}` : `${reference.reference}：${label}，${reference.reason ?? unavailableLabel(reference)}`}
+          title={isVideo ? undefined : available ? `${label} · ${reference.version ?? "未标版本"}` : reference.reason ?? unavailableLabel(reference)}
+          aria-label={available ? `${action}${kind} ${reference.reference}：${label}` : `${reference.reference}：${label}，${reference.reason ?? unavailableLabel(reference)}`}
+          onPointerMove={isVideo ? (event) => onHover(reference, event) : undefined}
+          onPointerLeave={isVideo ? onHoverEnd : undefined}
+          onPointerCancel={isVideo ? onHoverEnd : undefined}
+          onBlur={isVideo ? onHoverEnd : undefined}
           onClick={(event) => {
             if (available && reference.kind === "audio") {
               void toggleInlineAudio(event);
@@ -113,31 +165,10 @@ function ReferenceCard({ reference, onOpen }: {
           }}
         >
           <span className={`prompt-reference-visual kind-${reference.kind}`} aria-hidden="true">
-            {available && reference.kind === "image" && !imageFailed
-              ? <img src={reference.url} alt="" loading="lazy" decoding="async" onError={() => setImageFailed(true)} />
-              : reference.kind === "audio"
-                ? (
-                  <span className="prompt-reference-audio-badge">
-                    <span className="prompt-reference-play-circle">
-                      {playing ? <Pause size={15} /> : <Play size={15} />}
-                    </span>
-                    {playing ? (
-                      <span className="studio-eq-bars" aria-hidden="true">
-                        <i /><i /><i /><i />
-                      </span>
-                    ) : (
-                      <Volume2 size={18} />
-                    )}
-                  </span>
-                )
-                : reference.kind === "video"
-                  ? <Film size={24} />
-                  : reference.kind === "image"
-                    ? <ImageOff size={24} />
-                    : <FileQuestion size={24} />}
+            {renderVisual()}
           </span>
           <span className="prompt-reference-card-copy">
-            <strong title={label}>{label}</strong>
+            <strong title={isVideo ? undefined : label}>{label}</strong>
             <small>
               {available
                 ? `${reference.kind === "audio" ? (playing ? "播放中 · 点击暂停" : "点击直接试听") : kind}${duration ? ` · ${duration}` : ""}`
@@ -177,16 +208,19 @@ function ReferenceCard({ reference, onOpen }: {
   );
 }
 
-export function PromptReferenceStrip({ references, onOpen }: {
-  references: PromptReference[];
-  onOpen: (reference: PromptReference, trigger: HTMLElement) => void;
-}) {
+export function PromptReferenceStrip({ references, ...actions }: ReferenceActions & { references: PromptReference[] }) {
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const contentId = useId();
   const visibleReferences = showAll ? references : references.slice(0, 8);
 
   if (!references.length) return null;
+  const hints = [
+    references.some((item) => item.kind === "image") && "图片点击放大",
+    references.some((item) => item.kind === "video") && "视频悬停预览、点击播放",
+    references.some((item) => item.kind === "audio") && "音频直接试听",
+    "编号可点复制",
+  ].filter(Boolean);
 
   return (
     <section className="prompt-reference-strip" aria-label="提示词引用素材">
@@ -197,12 +231,12 @@ export function PromptReferenceStrip({ references, onOpen }: {
           {collapsed ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
           <span className="sr-only">{collapsed ? "展开引用素材栏" : "收起引用素材栏"}</span>
         </button>
-        <span className="prompt-reference-strip-hint">图片点击放大 · 音频直接试听 · 编号可点复制</span>
+        <span className="prompt-reference-strip-hint">{hints.join(" · ")}</span>
       </header>
       <div id={contentId} hidden={collapsed}>
         <ul className="prompt-reference-grid">
           {visibleReferences.map((reference, index) => (
-            <ReferenceCard key={`${reference.reference}-${reference.assetId ?? reference.url ?? index}`} reference={reference} onOpen={onOpen} />
+            <ReferenceCard key={`${reference.reference}-${reference.url ?? reference.assetId ?? index}`} reference={reference} {...actions} />
           ))}
         </ul>
         {references.length > 8 && (

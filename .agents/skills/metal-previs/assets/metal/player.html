@@ -84,7 +84,7 @@ video { display:block; margin:0 auto 14px; width:100%; aspect-ratio:var(--shape)
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-const {title,width,height,fps,frames,shots,sources,strip} = JSON.parse(el('config').textContent);
+const {title,width,height,fps,frames,shots,sources,strip,unitDownloads=[]} = JSON.parse(el('config').textContent);
 const video = el('film'), version = el('version'), speed = el('speed');
 const local = path => {
   if (typeof path !== 'string' || !path || path.trim() !== path ||
@@ -100,19 +100,22 @@ document.body.style.setProperty('--shape', width + '/' + height);
 if (width < height) document.body.classList.add('portrait');
 el('info').textContent = width + ' × ' + height + '　/　' + fps + ' 帧每秒　/　' +
     seconds(frames) + '　/　' + shots.length + ' 镜';
+function addDownload(src,label) {
+  const link = document.createElement('a');
+  link.textContent = '下载' + label;
+  link.href = local(src);
+  link.download = '';
+  el('downloads').appendChild(link);
+}
 sources.forEach(({src,label,download},i) => {
   const option = document.createElement('option');
   option.value = String(i);
   option.textContent = label;
   version.appendChild(option);
-  if (download) {
-    const link = document.createElement('a');
-    link.textContent = '下载' + label;
-    link.href = local(src);
-    link.download = '';
-    el('downloads').appendChild(link);
-  }
+  if (download) addDownload(src,label);
 });
+// Shorter units do not share the master's playback clock.
+unitDownloads.forEach(({src,label}) => addDownload(src,label+' 无声'));
 version.disabled = sources.length < 2;
 version.value = '0';
 

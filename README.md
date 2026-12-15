@@ -20,10 +20,10 @@
 
 - **路径 A｜已有现成剧本**：直接进入 [ai-director](.agents/skills/ai-director/SKILL.md) 拆分镜与资产闭环，不强制过编剧入口；外来纯对白剧本仅在导演阶段补齐表演层与调度层，严禁擅改台词与事件。
 - **路径 B｜无完整剧本 / 需完善世界观与人物 / 剧本审稿改稿**：进入 [script-writer](.agents/skills/script-writer/SKILL.md)，按需切片加载 4 份短剧实战参考模块与传统剧作方法库（`sw-*`、小津、契诃夫等）：
-  - **世界观与人物规则落地**（`world-and-character-dev.md`）：机制差异化推演、能力/道具四要素（使用条件、边界、成本、弱点）、反派能力基线与跨集连续性五账。
-  - **抖音/短视频节奏与 AIGC 可拍性**（`douyin-short-drama-pacing.md`）：平台节奏定档（R1 90s–3min / R3 3-7-30 / R5 3–5min）、第一集生死线、五大母型钩子与悬念存量配额、冲突签名全剧防重复、过渡即戏点，以及 AIGC 反穿模与抖音血腥脱敏前置铁律。
-  - **台词拟人化与短剧对白密度**（`dialogue-naturalization.md`）：短剧台词驱动密度、称呼四轴变化、分题材去书面腔、“撒碎屑”四法、端着网文句改带刺活人话及 AI 机械腔 10 条认症表。
-  - **反捧杀五维审稿与分层改稿**（`anti-sycophancy-review.md`）：单主会话过故事因果 / 商业平台 / 题材核心观众 / 信息流新观众前 10 秒 / 连刷防重复五维透镜，强制绑定原文证据与优先级，配合改稿六把刀分层修订。
+  - [世界观、人物与跨集连续性](.agents/skills/script-writer/references/world-and-character-dev.md) 从人物处境出发，检查关键选择、对手动机、能力边界、线索和全季容量。经典编剧方法按当前问题选读。
+  - [短视频节奏与可拍性](.agents/skills/script-writer/references/douyin-short-drama-pacing.md) 用于试排单集节奏，检查开场、悬念、连刷重复、场次过渡和动作可拍性。
+  - [中文大纲与对白](.agents/skills/script-writer/references/dialogue-naturalization.md) 从人物的生活处境出发，检查叙述是否连贯、台词是否符合人物关系，以及对方的话有没有影响回应。大纲中的示例台词也按这个标准写。
+  - [审稿与分层改稿](.agents/skills/script-writer/references/anti-sycophancy-review.md) 由主会话检查故事因果、平台节奏、题材承诺、新观众理解与连刷重复，结合原文说明问题和优先级。
 
 ### 2. 电影级四阶导演工作流（SOP + 按阶段切片）
 

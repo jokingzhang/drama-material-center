@@ -56,12 +56,18 @@ export function AudioPreview({ src, name }: MediaPreviewProps) {
   );
 }
 
-export function VideoPreview({ src, name }: MediaPreviewProps) {
+interface VideoPreviewProps extends MediaPreviewProps {
+  autoPlay?: boolean;
+  onPlay?: (video: HTMLVideoElement) => void;
+}
+
+export function VideoPreview({ src, name, autoPlay = false, onPlay }: VideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [looping, setLooping] = useState(false);
   const [duration, setDuration] = useState(0);
   const [dimensions, setDimensions] = useState("");
+  const [failedSrc, setFailedSrc] = useState<string>();
 
   function seek(delta: number) {
     const video = videoRef.current;
@@ -72,8 +78,16 @@ export function VideoPreview({ src, name }: MediaPreviewProps) {
   async function togglePlayback() {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) await video.play();
-    else video.pause();
+    if (!video.paused) return video.pause();
+    try {
+      await video.play();
+    } catch {
+      if (video.error) setFailedSrc(src);
+    }
+  }
+
+  if (failedSrc === src) {
+    return <p role="alert" className="media-acceptance-note">视频无法播放，请检查文件是否完整或浏览器是否支持该格式。</p>;
   }
 
   return (
@@ -81,11 +95,18 @@ export function VideoPreview({ src, name }: MediaPreviewProps) {
       <video
         ref={videoRef}
         src={src}
+        aria-label={`${name} 播放器`}
         controls
+        playsInline
+        autoPlay={autoPlay}
         preload="metadata"
         loop={looping}
-        onPlay={() => setPlaying(true)}
+        onPlay={(event) => {
+          onPlay?.(event.currentTarget);
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
+        onError={() => setFailedSrc(src)}
         onLoadedMetadata={(event) => {
           setDuration(event.currentTarget.duration);
           setDimensions(`${event.currentTarget.videoWidth} × ${event.currentTarget.videoHeight}`);

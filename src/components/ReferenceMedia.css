@@ -136,13 +136,29 @@
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
 }
-.prompt-reference-visual img {
+.prompt-reference-visual img,
+.prompt-reference-visual video {
   width: 100%;
   height: 100%;
   display: block;
   object-fit: contain;
   border-radius: 4px;
 }
+.prompt-reference-visual.kind-video { position: relative; }
+.prompt-reference-visual video { pointer-events: none; }
+.prompt-reference-video-play {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: white;
+  background: rgb(9 17 29 / 76%);
+  border-radius: 50%;
+}
+.prompt-reference-card:hover .prompt-reference-video-play { background: var(--blue); }
 
 .prompt-reference-audio-badge {
   display: inline-flex;
@@ -286,7 +302,16 @@
 .reference-media-image-error { display: grid; justify-items: center; gap: 10px; color: var(--muted); font-size: 13px; text-align: center; }
 .reference-media-error { margin: 0; padding: 16px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .reference-media-dialog-audio { max-width: 38rem; height: auto; }
+.reference-media-dialog-video { max-width: 70rem; height: fit-content; }
+.reference-media-dialog-video .reference-media-content,
 .reference-media-dialog-audio .reference-media-content { height: auto; max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
+.reference-media-dialog-video .video-preview {
+  grid-template-columns: minmax(0, 1fr);
+  flex-shrink: 0;
+  padding: 12px;
+}
+.reference-media-dialog-video .video-preview video { max-height: max(160px, calc(100dvh - 20rem)); object-fit: contain; }
+.reference-media-dialog-video .media-acceptance-note[role="alert"] { padding: 24px; font-size: 14px; }
 .reference-media-audio { display: grid; justify-items: center; gap: 14px; padding: 24px 18px; }
 .reference-media-audio-symbol { display: grid; place-items: center; width: 64px; height: 64px; color: var(--blue); background: var(--blue-soft); border: 1px solid var(--line); border-radius: 16px; }
 .reference-media-load-audio { height: 38px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; color: var(--blue); font-size: 13px; font-weight: 600; background: var(--blue-soft); border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line)); border-radius: 8px; cursor: pointer; }
@@ -338,7 +363,8 @@
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
 }
-.prompt-reference-hover-media img {
+.prompt-reference-hover-media img,
+.prompt-reference-hover-media video {
   max-width: 100%;
   max-height: 268px;
   width: auto;

@@ -1,5 +1,5 @@
-import { Check, ChevronDown, ChevronUp, Copy, Image as ImageIcon, List, Maximize2, Search, Type, Volume2 } from "lucide-react";
-import { Children, isValidElement, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronUp, Copy, Film, Image as ImageIcon, List, Maximize2, Search, Type, Volume2 } from "lucide-react";
+import { Children, isValidElement, memo, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -246,7 +246,7 @@ const MarkdownDocument = memo(function MarkdownDocument({
 });
 
 export function MarkdownPreview({ source, projectId, assetPath, expanded = false, onOpenMaterial }: MarkdownPreviewProps) {
-  const [selectedReference, setSelectedReference] = useState<{ reference: PromptReferenceItem; trigger: HTMLElement; autoPlay: boolean } | null>(null);
+  const [selectedReference, setSelectedReference] = useState<{ reference: PromptReferenceItem; trigger: HTMLElement } | null>(null);
   const [hoveredReference, setHoveredReference] = useState<{ reference: PromptReferenceItem; trigger: HTMLElement } | null>(null);
   const [referenceResult, setReferenceResult] = useState<{ projectId: string; path: string; source: string; preview?: PromptReferencePreview; error?: string } | null>(null);
   const headings = useMemo(() => documentHeadings(source), [source]);
@@ -261,6 +261,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
   const outlineRef = useRef<HTMLElement>(null);
   const previousExpandedRef = useRef(expanded);
   const hoverTimerRef = useRef<number | null>(null);
+  const hoverTriggerRef = useRef<HTMLElement | null>(null);
   const hasMediaReferences = /\{\{\s*(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\s*\}\}/i.test(source);
   const shouldLoadReferences = hasMediaReferences || /(?:prompt|提示词)/i.test(assetPath);
   const currentReferenceResult = referenceResult?.projectId === projectId && referenceResult.path === assetPath && referenceResult.source === source
@@ -270,6 +271,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
   const referenceMap = useMemo(() => new Map(references.map((reference) => [canonicalPromptReference(reference.reference), reference])), [references]);
 
   const clearHoverPreview = useCallback(() => {
+    hoverTriggerRef.current = null;
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
@@ -277,7 +279,12 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
     setHoveredReference(null);
   }, []);
 
-  const scheduleHoverPreview = useCallback((reference: PromptReferenceItem, trigger: HTMLElement) => {
+  const scheduleHoverPreview = useCallback((reference: PromptReferenceItem, event: PointerEvent<HTMLButtonElement>) => {
+    // Closing a dialog fires pointerenter on the button underneath a stationary cursor.
+    // Schedule once per trigger, on actual pointer movement.
+    const trigger = event.currentTarget;
+    if (event.pointerType === "touch" || hoverTriggerRef.current === trigger) return;
+    hoverTriggerRef.current = trigger;
     if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = window.setTimeout(() => {
       hoverTimerRef.current = null;
@@ -288,10 +295,13 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
   useEffect(() => clearHoverPreview, [clearHoverPreview]);
 
   useEffect(() => {
-    if (!hoveredReference) return;
+    if (!references.length) return;
     const handleScroll = () => clearHoverPreview();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") clearHoverPreview();
+      if (event.key === "Escape" && hoveredReference) {
+        event.preventDefault();
+        clearHoverPreview();
+      }
     };
     window.addEventListener("scroll", handleScroll, true);
     window.addEventListener("keydown", handleKeyDown);
@@ -299,7 +309,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
       window.removeEventListener("scroll", handleScroll, true);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [clearHoverPreview, hoveredReference]);
+  }, [clearHoverPreview, hoveredReference, references.length]);
 
   useEffect(() => {
     setSelectedReference(null);
@@ -326,7 +336,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
 
   const openReference = useCallback((reference: PromptReferenceItem, trigger: HTMLElement) => {
     clearHoverPreview();
-    if (isPlayablePromptReference(reference)) setSelectedReference({ reference, trigger, autoPlay: reference.kind === "audio" });
+    if (isPlayablePromptReference(reference)) setSelectedReference({ reference, trigger });
   }, [clearHoverPreview]);
   const closeMedia = useCallback(() => setSelectedReference(null), []);
 
@@ -481,22 +491,22 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
       const token = extractText(children);
       const reference = referenceMap.get(canonicalPromptReference(token));
       const canOpen = reference && isPlayablePromptReference(reference);
-      const canHoverPreview = Boolean(canOpen && reference?.kind === "image");
+      const canHoverPreview = canOpen && (reference.kind === "image" || reference.kind === "video");
+      const Icon = reference?.kind === "audio" ? Volume2 : reference?.kind === "video" ? Film : ImageIcon;
       return (
         <button
           type="button"
           className={`prompt-reference-chip${canOpen ? "" : " is-unavailable"}`}
           disabled={!canOpen}
           title={canHoverPreview ? undefined : (reference ? `${reference.label}${reference.reason ? `：${reference.reason}` : ""}` : "此版本尚未关联该引用素材")}
-          aria-label={canOpen ? `${reference.kind === "audio" ? "试听" : "查看"} ${token}：${reference.label}` : `${token}：引用未关联`}
-          onPointerEnter={canHoverPreview ? (event) => {
-            if (event.pointerType !== "touch" && reference) scheduleHoverPreview(reference, event.currentTarget);
-          } : undefined}
+          aria-label={canOpen ? `${reference.kind === "audio" ? "试听" : reference.kind === "video" ? "播放视频" : "查看"} ${token}：${reference.label}` : `${token}：引用未关联`}
+          onPointerMove={canHoverPreview ? (event) => scheduleHoverPreview(reference, event) : undefined}
           onPointerLeave={canHoverPreview ? clearHoverPreview : undefined}
+          onPointerCancel={canHoverPreview ? clearHoverPreview : undefined}
           onBlur={canHoverPreview ? clearHoverPreview : undefined}
           onClick={(event) => { if (reference) openReference(reference, event.currentTarget); }}
         >
-          {reference?.kind === "audio" ? <Volume2 size={13} aria-hidden="true" /> : <ImageIcon size={13} aria-hidden="true" />}
+          <Icon size={13} aria-hidden="true" />
           {children}
         </button>
       );
@@ -596,7 +606,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
                 {!currentReferenceResult && <p className="prompt-reference-message" role="status">正在读取引用素材…</p>}
                 {currentReferenceResult?.error && <p className="prompt-reference-message" role="status">{currentReferenceResult.error}</p>}
                 {referencePreview && references.length === 0 && <p className="prompt-reference-message">{referencePreview.reason || "此版本尚未关联引用素材。"}</p>}
-                {references.length > 0 && <PromptReferenceStrip references={references} onOpen={openReference} />}
+                {references.length > 0 && <PromptReferenceStrip references={references} onOpen={openReference} onHover={scheduleHoverPreview} onHoverEnd={clearHoverPreview} />}
               </div>
             )}
             <MarkdownDocument articleRef={articleRef} components={components} source={source} />
@@ -605,9 +615,9 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
       </div>
 
       {hoveredReference && !selectedReference && (
-        <ReferenceHoverPreview reference={hoveredReference.reference} anchor={hoveredReference.trigger} />
+        <ReferenceHoverPreview key={hoveredReference.reference.url} reference={hoveredReference.reference} anchor={hoveredReference.trigger} />
       )}
-      {selectedReference && <ReferenceMediaDialog reference={selectedReference.reference} trigger={selectedReference.trigger} autoPlay={selectedReference.autoPlay} onClose={closeMedia} />}
+      {selectedReference && <ReferenceMediaDialog reference={selectedReference.reference} trigger={selectedReference.trigger} autoPlay onClose={closeMedia} />}
     </>
   );
 }

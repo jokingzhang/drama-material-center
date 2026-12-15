@@ -12,6 +12,7 @@ import runpy
 import shutil
 import subprocess as sp
 import sys
+import unicodedata
 from fractions import Fraction
 from pathlib import Path
 from urllib.parse import quote
@@ -31,7 +32,8 @@ def require(condition, message):
 
 
 def name(value):
-    require(re.fullmatch(r"[\w-]+", value) and not value.startswith("-"), f"非法名称 {value}")
+    require(isinstance(value, str) and re.fullmatch(r"[\w-]+", value) and not value.startswith("-"),
+            f"非法名称 {value}")
     return value
 
 
@@ -86,7 +88,7 @@ def snapshot(src, dest):
     return [p.name for p in files]
 
 
-def timeline(path):
+def timeline(path, need_units=False):
     plan = FORMAT["read_json"](path.read_text(encoding="utf-8"))
     require(isinstance(plan, dict) and FORMAT["nonempty_string"](plan["title"]), "缺少标题")
     for k in ("fps", "frames"):
@@ -102,18 +104,66 @@ def timeline(path):
                 "分镜名称或说明无效")
         shot.setdefault("note", "")
         prev = f
+    # A story beat may fall inside a take. It must never create an edit.
+    cues = plan.get("cues", [])
+    require(isinstance(cues, list), "cues 必须为数组")
+    seen = set()
+    prev = -1
+    for cue in cues:
+        require(isinstance(cue, dict) and isinstance(cue.get("id"), str)
+                and re.fullmatch(r"[A-Z][A-Z0-9_]*", cue["id"]) and "__" not in cue["id"],
+                "动作标记 ID 用大写英文字母开头，后接大写字母、数字或单下划线")
+        require(cue["id"] not in seen, f"重复动作标记 {cue['id']}")
+        seen.add(cue["id"])
+        f = cue["frame"]
+        require(type(f) is int and prev <= f < plan["frames"] and f >= 0,
+                f"动作标记越界或乱序 {cue['id']}")
+        require(FORMAT["nonempty_string"](cue["note"]), "写明标记对应的可见变化")
+        prev = f
+    units = plan.get("units", [])
+    require(isinstance(units, list) and (units or not need_units), "按单元输出需要非空 units 数组")
+    cursor = 0
+    seen.clear()
+    for unit in units:
+        require(isinstance(unit, dict), "每个单元需要 id、start 和 frames")
+        key = name(unit["id"]).casefold()
+        require(key not in seen, f"重复单元 {unit['id']}")
+        seen.add(key)
+        if "stem" in unit:
+            name(unit["stem"])
+        require(type(unit["start"]) is int and unit["start"] == cursor,
+                f"{unit['id']} 应从第 {cursor} 帧开始，检查重叠、空缺或目标时长")
+        require(type(unit["frames"]) is int and unit["frames"] > 0, "单元约定帧数须为正整数")
+        cursor += unit["frames"]
+    require(not units or cursor == plan["frames"],
+            f"单元约定共 {cursor} 帧，与总览 {plan['frames']} 帧不符，按目标时长另排")
     return plan
 
 
 def schedule(plan):
     starts = [s["start"] for s in plan["shots"]] + [plan["frames"]]
-    return """#pragma once
+    header = """#pragma once
 constexpr int FPS = %d, FRAMES = %d, SHOTS = %d;
 constexpr int CUT[] = {%s}; // Inclusive in, exclusive out
 inline int shotAt(int frame) {
     return int(std::upper_bound(CUT, CUT + SHOTS, frame) - CUT) - 1;
 }
 """ % (plan["fps"], plan["frames"], len(starts) - 1, ", ".join(map(str, starts)))
+    if plan.get("cues"):
+        header += "namespace previs_cue {\n"
+        for cue in plan["cues"]:
+            key = cue["id"]
+            header += f"constexpr int F_{key} = {cue['frame']};\nconstexpr float T_{key} = F_{key}/float(FPS);\n"
+        header += "}\n"
+    return header
+
+
+def review_frames(plan):
+    # Review points, not a substitute for playback across the action.
+    pts = [s["start"] for s in plan["shots"]] + [plan["frames"] - 1]
+    pts.extend(c["frame"] for c in plan.get("cues", []))
+    pts.extend(u["start"] for u in plan.get("units", []))
+    return sorted({f + d for f in pts for d in (-1, 0, 1) if 0 <= f + d < plan["frames"]})
 
 
 def window(plan, span):
@@ -149,36 +199,58 @@ def input_track(root, relative, kind, plan, size):
     return path, track["codec_name"]
 
 
-def encode(folder, size, first, stop, fps, shots, sound, preview):
+STYLES = ("L1", "L2")
+
+
+def select_style(src, plan, requested):
+    # Pre-existing snapshots keep their native rendering. Never relabel them automatically.
+    dual = re.search(r"(?m)^\s*#define\s+PREVIS_DUAL_STYLE\s+1\s*$",
+                     (src / "scene.h").read_text(encoding="utf-8"))
+    if "style" in plan:
+        require(plan["style"] in STYLES, "时间线 style 只能选 L1 或 L2")
+    if not dual:
+        require(requested is None and "style" not in plan,
+                "旧快照未声明双档支持，先在新作业接入两套几何和共用机位，或省略 --style 原样复现")
+        return None
+    style = requested if requested is not None else plan.get("style", "L1")
+    require(style in STYLES, "仅支持 L1 或 L2")
+    return style
+
+
+def encode(folder, size, first, stop, fps, shots, sound, preview, units=(), *, style=None):
     width, height = size
     sp.run(BUILD, cwd=folder, check=True)
     cmd = ["./render", str(width), str(height), str(fps), str(first), str(stop), "1" if preview else "4"]
     motion = folder / "motion.mp4"
     files = [motion]
-    cut_times = ",".join(f"{s['start']/fps:.9f}" for s in shots)
+    keys = sorted({s["start"] for s in shots} | {u["start"] for u in units})
+    cut_times = ",".join(f"{f/fps:.9f}" for f in keys)
     common = ["-map_metadata", "-1", "-c:v", "libx264", "-threads", "4", "-preset",
-              "veryfast" if preview else "fast", "-g", str(fps), "-force_key_frames", cut_times,
+              "veryfast" if preview else "fast", "-g", str(fps), "-forced-idr", "1", "-force_key_frames", cut_times,
               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
               "-movflags", "+faststart"]
     ff = ["ffmpeg", "-n", "-nostdin", "-v", "error", "-xerror", "-f", "rawvideo", "-pix_fmt", "rgba",
           "-s", f"{width}x{height}", "-framerate", str(fps), "-i", "pipe:0"]
     scale = "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p"
-    if sound:
-        ff += ["-i", sound[0], "-filter_complex", f"[0:v]{scale},split=2[v][h]", "-map", "[v]"]
-    else:
-        ff += ["-vf", scale]
-    ff += [*common, "-an", "-crf", "20" if preview else "17", motion]
-    if sound:
-        files.append(folder / "sound.mp4")
-        audio = ["-c:a", "copy"] if sound[1] == "aac" else ["-c:a", "aac", "-b:a", "192k"]
-        ff += ["-map", "[h]", "-map", "1:a:0", *common, "-crf", "15", *audio, files[-1]]
+    ff += ["-vf", scale, *common, "-an", "-crf", "20" if preview else "17", motion]
     with (folder / "render.log").open("xb") as log:
-        with sp.Popen(cmd, cwd=folder, stdout=sp.PIPE, stderr=log) as gpu:
+        env = os.environ.copy()
+        if style is not None:
+            require(style in STYLES, "仅支持 L1 或 L2")
+            env["PREVIS_STYLE"] = style
+        with sp.Popen(cmd, cwd=folder, stdout=sp.PIPE, stderr=log, env=env) as gpu:
             try:
                 sp.run(ff, stdin=gpu.stdout, check=True)
             finally:
                 gpu.stdout.close()
             require(gpu.wait() == 0, f"Metal 渲染失败，查看 {folder}/render.log")
+    if sound:
+        # Audition exactly the motion reference. Never run a second picture encode.
+        files.append(folder / "sound.mp4")
+        audio = ["-c:a", "copy"] if sound[1] == "aac" else ["-c:a", "aac", "-b:a", "192k"]
+        sp.run(["ffmpeg", "-n", "-nostdin", "-v", "error", "-xerror", "-i", motion, "-i", sound[0],
+                "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-c:v", "copy",
+                *audio, "-movflags", "+faststart", files[-1]], check=True)
     return files
 
 
@@ -196,6 +268,35 @@ def check_clip(root, movie, frames, fps, audio, preview):
     result = json.loads(sp.check_output(gate + ([] if preview else ["--final"])))
     require(result["status"] == "PASS", "画幅校验失败")
     return result["dimensions"]
+
+
+def frame_hashes(movie):
+    raw = sp.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", movie, "-map",
+                           "0:v:0", "-fps_mode", "passthrough", "-f", "framemd5", "-"])
+    return [row.rsplit(b",", 1)[1].strip() for row in raw.splitlines() if row and not row.startswith(b"#")]
+
+
+def split_units(root, folder, master, paths, plan, size):
+    fps = plan["fps"]
+    hashes = frame_hashes(master)
+    require(len(hashes) == plan["frames"], "总览解码帧数不一致")
+    files, records = [], []
+    for i, (unit, target) in enumerate(zip(plan["units"], paths, strict=True)):
+        start, count = unit["start"], unit["frames"]
+        clip = folder / f"unit-{i}.mp4"
+        sp.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", "-ss", f"{start/fps:.9f}",
+                "-i", master, "-map", "0:v:0", "-an", "-frames:v", str(count), "-c:v", "copy",
+                "-movflags", "+faststart", clip], check=True)
+        dims = check_clip(root, clip, count, fps, False, False)
+        require((dims["width"], dims["height"]) == size and float(probe(clip)[0]["start_time"]) == 0,
+                f"{unit['id']} 起点或尺寸不匹配")
+        require(frame_hashes(clip) == hashes[start:start+count], f"{unit['id']} 解码帧与总览不符")
+        cues = [dict(c, localFrame=c["frame"]-start) for c in plan.get("cues", [])
+                if start <= c["frame"] < start+count]
+        files.append(clip)
+        records.append(dict(id=unit["id"], start=start, frames=count, cues=cues,
+                            path=str(target.relative_to(root)), sha256=sha(clip), decodedMatch=True))
+    return files, records
 
 
 def player(folder, config, movie, sources):
@@ -230,15 +331,24 @@ def run(args):
         print(src)
         return
     preview = args.action == "preview"
-    plan = timeline(inside(src, "timeline.json"))
+    plan = timeline(inside(src, "timeline.json"), args.units)
+    style = select_style(src, plan, getattr(args, "style", None))
+    if args.action == "check":
+        print(json.dumps(dict(size=size, style=style, fps=plan["fps"], frames=plan["frames"],
+                              seconds=plan["frames"]/plan["fps"], shots=len(plan["shots"]),
+                              cues=plan.get("cues", []), units=plan.get("units", []),
+                              reviewFrames=review_frames(plan)), ensure_ascii=False, indent=2))
+        return
     first, stop, shots = window(plan, args.span if preview else None)
     folder = run_dir / name(args.take)
     paths = []
+    units = plan["units"] if args.units else []
+    targets = []
     audio = compare = None
     if preview:
         fraction = math.gcd(*size)
-        units = min(fraction, max(2, 768 // (max(size) // fraction))) // 2 * 2
-        size = tuple(n // fraction * units for n in size)
+        scale = min(fraction, max(2, 768 // (max(size) // fraction))) // 2 * 2
+        size = tuple(n // fraction * scale for n in size)
     else:
         require(re.fullmatch(r"v\d{2}", args.version), "版本号应为 vNN")
         stem = name(args.stem)
@@ -248,11 +358,17 @@ def run(args):
         paths = [dest / f"{stem}-MOTION-{args.version}.mp4"]
         if audio:
             paths.append(dest / f"{stem}-{args.version}.mp4")
-        require(not any(p.exists() or p.is_symlink() for p in paths), "目标视频已存在，请另选版本")
+        for unit in units:
+            prefix = unit.get("stem", stem + "-" + unit["id"])
+            targets.append(dest / f"{prefix}-MOTION-{args.version}.mp4")
+        all_paths = paths + targets
+        require(len({unicodedata.normalize("NFC", p.name).casefold() for p in all_paths}) == len(all_paths),
+                "单元或总览文件名重复，请分别指定 stem")
+        require(not any(p.exists() or p.is_symlink() for p in all_paths), "目标视频已存在，请另选版本")
     captured = snapshot(src, folder)
     (folder / "timeline.h").write_text(schedule(plan), encoding="utf-8")
-    files = encode(folder, size, first, stop, plan["fps"], shots, audio, preview)
-    config = dict(title=plan["title"], width=size[0], height=size[1], fps=plan["fps"],
+    files = encode(folder, size, first, stop, plan["fps"], shots, audio, preview, units, style=style)
+    config = dict(title=plan["title"], style=style, width=size[0], height=size[1], fps=plan["fps"],
                   frames=stop - first, shots=shots)
     records, sources = [], []
     for i, movie in enumerate(files):
@@ -264,33 +380,47 @@ def run(args):
         sources.insert(0, (label, path, True))
     if compare:
         sources.append(("原版对照", compare[0], False))
+    parts, unit_records = split_units(root, folder, files[0], targets, plan, size) if units else ([], [])
+    if unit_records:
+        config["unitDownloads"] = [dict(label=u["id"], src=quote(os.path.relpath(path, folder)))
+                                   for u, path in zip(unit_records, targets)]
     player(folder, config, files[0], sources)
     if not preview:
         dest.mkdir(parents=True, exist_ok=True)
-        for movie, target, record in zip(files, paths, records):
+        for movie, target, record in zip(files + parts, paths + targets, records + unit_records, strict=True):
             # Publish only fully checked files. Exclusive create never replaces an earlier take.
             with movie.open("rb") as inp, target.open("xb") as out:
                 shutil.copyfileobj(inp, out)
             require(sha(target) == record["sha256"], "发布副本校验失败")
             movie.unlink()  # Only the just-generated staging file inside this new take.
     report = dict(config, scope=args.scope, first=first, stop=stop, outputs=records,
+                  units=unit_records, reviewFrames=[f-first for f in review_frames(plan) if first <= f < stop],
+                  cues=[dict(c, localFrame=c["frame"]-first) for c in plan.get("cues", [])
+                        if first <= c["frame"] < stop],
                   materialType="record.production" if preview else "media.reference",
                   status="INTERNAL", playback="PENDING", humanReview="PENDING",
                   sourceHashes={f: sha(folder / f) for f in (*captured, "timeline.h")},
                   inputs={str(s[0].relative_to(root)): sha(s[0]) for s in (audio, compare) if s})
     write_json(folder / "report.json", report)
-    print(folder / "index.html", *(root / r["path"] for r in records), sep="\n")
+    print(folder / "index.html", *(root / r["path"] for r in records + unit_records), sep="\n")
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
-    for action in ("init", "preview", "export"):
+    for action in ("init", "check", "preview", "export"):
         p = commands.add_parser(action)
         for field in ("project", "scope", "run"):
             p.add_argument("--" + field, required=True)
         if action == "init":
             p.add_argument("--base", help="同一项目中上一版 source 或已核对的 take 相对目录")
+            continue
+        p.add_argument("--style", choices=STYLES, help="双档工程使用 L1 纯球柱或 L2 人物动作，默认读时间线")
+        if action in ("check", "export"):
+            p.add_argument("--units", action="store_true", help="校验单元约定，导出时同时拆出无声分段")
+        else:
+            p.set_defaults(units=False)
+        if action == "check":
             continue
         p.add_argument("--take", required=True, help="新的编译和复核子目录")
         if action == "preview":

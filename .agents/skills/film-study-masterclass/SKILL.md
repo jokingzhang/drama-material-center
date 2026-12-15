@@ -91,7 +91,7 @@ ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts
      --out-dir workspace/film-study/library/音频/剧情/<EP>/<EP>-<Sxx>/tts \
      --manifest workspace/film-study/library/音频/剧情/<EP>/<EP>-<Sxx>/tts_manifest.json
    ```
-2. 流式渲染 `1920×1080 @ 30fps` 成品 MP4（默认 `--renderer html` 启用 **v3.5 Editorial Cinema HTML/CSS + v4 动态开场引擎**，依托 Playwright 无头 Chromium 渲染透明/高精底板；内置按需流式解码 + 逐 cue 精确采样混音 + `alimiter=0.84` + 40px 无框电影字幕）：
+2. 流式渲染 `1920×1080 @ 30fps` 成品 MP4。默认 `--renderer html` 使用 **v5 兜导拉片工坊 · 电影剪辑台**。Playwright 无头 Chromium 负责渲染透明底板，使用前遵循仓库的浏览器授权要求。渲染器按需解码、逐 cue 混音，保留 `alimiter=0.84` 和 40px 无框电影字幕。
    ```bash
    ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts/render_study_video.py \
      --script workspace/film-study/library/剧情/分集/<EP>/分镜/<EP>-<Sxx>-拉片分镜脚本-v01.json \
@@ -99,6 +99,7 @@ ops-workspace/.jy-venv/bin/python3 .agents/skills/film-study-masterclass/scripts
      --out-mp4 workspace/film-study/library/视频/剧情/<EP>/<EP>-<Sxx>/<EP>-<Sxx>-拉片-<段名>-v01.mp4 \
      --renderer html
    ```
+   如需 3D 工坊片头，在上述命令末尾追加 `--intro-3d`。仅用于首段是动态 `title_overview` 且首条 cue 长于 8.4 秒的场景。macOS 通过本机 Metal 和 `clang++` 离线渲染粒子、胶片与光圈，胶片从本期混剪素材取帧。特效占用原片头的前 8.4 秒，保留原音轨、字幕和整段时长。默认关闭。
 
 ### Stage 5｜一键单幕质检（`qa_segment.py`）
 

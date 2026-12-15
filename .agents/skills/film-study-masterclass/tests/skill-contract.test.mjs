@@ -18,7 +18,12 @@ test("film-study-masterclass skill files, scripts, and core v2 SOP clauses are c
     "scripts/ingest_libtv_canvas.py",
     "scripts/align_segment.py",
     "scripts/generate_mentor_tts.py",
+    "scripts/html_ui_renderer.py",
     "scripts/render_study_video.py",
+    "scripts/film_fx/__init__.py",
+    "scripts/film_fx/render.mm",
+    "scripts/film_fx/lens.metal",
+    "scripts/film_fx/ident.metal",
     "scripts/qa_segment.py",
     "scripts/concat_episode.py",
   ];
@@ -29,6 +34,107 @@ test("film-study-masterclass skill files, scripts, and core v2 SOP clauses are c
   for (const phrase of ["公开信息声明", "兜导AIGC", "qa_segment.py", "SHA-256", "主观听感"]) {
     assert.ok(skillMd.includes(phrase), `SKILL.md missing required clause: ${phrase}`);
   }
+});
+
+test("v5 HTML plates preserve offline markup, branding, live compositing hooks and transparent intro layers", () => {
+  // Exercise the same builders as render_study_video.py without launching Chromium.
+  const pyCheck = String.raw`
+import re
+from html.parser import HTMLParser
+import html_ui_renderer as ui
+
+class Plate(HTMLParser):
+    def __init__(self, source):
+        super().__init__()
+        self.hooks = []
+        self.feed(source)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key in ("data-slot", "data-wave"):
+                self.hooks.append((key, value))
+            if key in ("src", "href"):
+                assert not value or value.startswith(("data:", "#")), (tag, key, value)
+
+assert (ui.W, ui.H) == (1920, 1080)
+spec = {"episodeCode": "EP99-S03"}
+seg = {
+    "chapterLabel": "第三章", "headline": "拉片", "metrics": [{"label": "样本", "value": "4"}],
+    "promptBlocks": [{"id": "p", "tag": "动作", "text": "【光线】「<镜头> & {{Node 7}}」不要字幕"}],
+    "cards": [{"id": "a", "assetKey": "a", "title": "场景", "role": "空间", "detail": "背景"}],
+    "rules": [{"num": "01", "title": "动线", "desc": "向前"}],
+}
+split = ui.build_split_prompt_html(spec, seg, {"highlightBlock": "p"}, "", 1, 2)
+assert "&lt;镜头&gt; &amp;" in split and "<镜头>" not in split
+assert all(f'class="{token}"' in split for token in ("node-chip", "hl-gold", "hl-quote", "hl-rose"))
+plates = {
+    "split": (split, ["main"]),
+    "board": (ui.build_asset_board_html(spec, seg, {"focusCard": "a"}, "", 1, 2), ["main"]),
+    "compare": (ui.build_ab_compare_html(spec, seg, {}, "", "", 1, 2), ["top", "bot"]),
+    "audio": (ui.build_audio_lab_html(spec, seg, {}, "", [0.2], [0.4], -1, 1, 2), ["main"]),
+    "takeaway": (ui.build_takeaway_html(spec, seg, 0, 1, 2), []),
+    "title": (ui.build_title_overview_html(spec, seg, 1, 2), []),
+    "watch": (ui.build_cinema_watch_topbar_html(spec, seg, 1, 2), []),
+    "chrome": (ui.build_kinetic_intro_chrome_html(spec, seg), ["hud_live"]),
+    "ident": (ui.build_kinetic_ident_html(spec, seg), []),
+    "hero": (ui.build_kinetic_intro_hero_html(spec, seg), ["gold_rule"]),
+    "specs": (ui.build_kinetic_intro_specs_html(spec, seg, 0), ["gold_rule"]),
+}
+for name, (source, slots) in plates.items():
+    expected = [("data-slot", slot) for slot in slots]
+    if name == "audio":
+        expected.extend([("data-wave", "raw"), ("data-wave", "final")])
+    actual = Plate(source).hooks
+    assert sorted(actual) == sorted(expected), (name, actual)
+    assert not re.search(r"""@import|url\(\s*['"]?(?:https?:)?//""", source, re.I), name
+    if name not in ("hero", "specs"):
+        assert "兜导AIGC" in source, name
+    if name in ("ident", "chrome", "hero", "specs"):
+        assert re.search(r"background\s*:\s*transparent\s*!important", source), name
+        assert "69 节点" not in source and "Seedance 2.5" not in source, name
+    if name in ("chrome", "ident"):
+        assert "原素材版权归原作者所有" in source
+        assert "原素材版权归原作者所有" not in ui.build_kinetic_ident_html(spec, {"showDisclaimer": False})
+`;
+  const result = spawnSync(pythonBin, ["-B", "-c", pyCheck], {
+    cwd: join(skillRoot, "scripts"),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("optional Metal ident samples the reel in order and clears its title before the episode reveal", () => {
+  const pyCheck = String.raw`
+from types import SimpleNamespace
+from PIL import Image
+import film_fx as fx
+import render_study_video as rv
+
+class Frames(list):
+    def close(self):
+        self.closed = True
+
+colors = [(90, 10, 20), (25, 129, 20), (40, 60, 180)]
+sources = [Frames([Image.new("RGB", (16, 9), c)]) for c in colors]
+atlas = fx._film_atlas(SimpleNamespace(clips=[{"frames": f} for f in sources]))
+assert all(f.closed for f in sources)
+assert atlas.mode == "RGBA" and atlas.size == (2560, 720)
+for i in range(8):
+    assert atlas.getpixel((i%4*640+320, i//4*360+180))[:3] == colors[i%3]
+assert fx.SIZE == (rv.W, rv.H) and fx.FPS == rv.FPS
+assert fx.DISSOLVE_FRAME < fx.TITLE_FRAME < fx.FRAME_COUNT == 252
+weights = [fx.transition_weight(i) for i in range(fx.DISSOLVE_FRAME, fx.FRAME_COUNT + 1)]
+assert weights[0] == 0 and weights[-1] == 1 and all(a < b for a,b in zip(weights, weights[1:]))
+sentence = "镜" * 29 + "——《片名》。"
+chunks = rv.split_subtitle_chunks(sentence)
+assert "".join(chunks) == sentence and chunks[0].endswith("——")
+`;
+  const result = spawnSync(pythonBin, ["-B", "-c", pyCheck], {
+    cwd: join(skillRoot, "scripts"),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("render_study_video.py --validate-only enforces node IDs, emojis, dangling keys, pureWatch, and brandBadge", () => {
@@ -109,6 +215,14 @@ test("render_study_video.py --validate-only enforces node IDs, emojis, dangling 
     });
     assert.equal(goodRes.status, 0, goodRes.stdout + goodRes.stderr);
     assert.match(goodRes.stdout, /VALIDATE PASS/);
+    const validateIdent = () => spawnSync(
+      pythonBin, [renderPy, "--script", goodScript, "--validate-only", "--intro-3d"], { encoding: "utf8" },
+    );
+    assert.match(validateIdent().stderr, /requires a first HTML title_overview cue/);
+    const kinetic = JSON.parse(readFileSync(goodScript, "utf8"));
+    kinetic.segments[0].reelClips = [{ videoKey: "ok", start: 0, duration: 6 }];
+    writeFileSync(goodScript, JSON.stringify(kinetic));
+    assert.equal(validateIdent().status, 0);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

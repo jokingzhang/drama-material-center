@@ -10,6 +10,7 @@
 
 | 当前问题 | 使用方法 | 不额外增加的工作 |
 | --- | --- | --- |
+| 全季重构或续写后半季大纲 | [script-writer](../.agents/skills/script-writer/SKILL.md) 核对已写出的剧情、用户选稿和最新决定，按人物选择与事件后果安排分集 | 不套用旧集号、电影页码或视频节点时长，不自动进入正文、分镜与生产 |
 | 故事核心、人物动机、结构或场景推进不成立 | [script-writer](../.agents/skills/script-writer/SKILL.md) 按需选 `sw-premise-theme` / `sw-character-conflict` / `sw-story-structure` / `sw-scene-craft` | 不重写已经确定且未受影响的剧情 |
 | 创建、修改或诊断对白 | [script-writer](../.agents/skills/script-writer/SKILL.md) 按需调用 [sw-dialogue](../.agents/skills/sw-dialogue/SKILL.md) | 不为口语化强加口头禅或新事实；导演只借演法，不改已确认台词 |
 | 整场决策、情绪节拍、情境机位与风格切档 | [ai-director Stage 1 决策](../.agents/skills/ai-director/references/stage1-decision.md) | 不重写已确认剧本与台词 |

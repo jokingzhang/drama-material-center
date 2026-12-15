@@ -132,7 +132,7 @@ def draw_wrapped(
 def split_subtitle_chunks(text: str, max_chars: int = 26) -> list[str]:
     if not text.strip():
         return []
-    parts = re.split(r"([。！？；，：——])", text.strip())
+    parts = re.split(r"(——|[。！？；，：—])", text.strip())
     merged: list[str] = []
     i = 0
     while i < len(parts):
@@ -147,7 +147,7 @@ def split_subtitle_chunks(text: str, max_chars: int = 26) -> list[str]:
         i += 2
     out: list[str] = []
     for m in merged:
-        while len(m) > max_chars + 4:
+        while len(m.rstrip("—")) > max_chars + 4:
             out.append(m[:max_chars])
             m = m[max_chars:]
         if m:
@@ -1096,7 +1096,7 @@ def draw_v3_subtitle(canvas: Image.Image, text: str):
     y_start = H - grad_h
     for dy in range(0, grad_h, 2):
         alpha = int(242 * ((dy / grad_h) ** 1.45))
-        draw.rectangle((0, y_start + dy, W, y_start + dy + 2), fill=(7, 8, 11, alpha))
+        draw.rectangle((0, y_start + dy, W, y_start + dy + 2), fill=(6, 13, 28, alpha))
     f = get_font(40, "medium")
     tw = int(text_w(draw, text, f))
     if tw > W - 120:
@@ -1107,7 +1107,7 @@ def draw_v3_subtitle(canvas: Image.Image, text: str):
     # Crisp shadow + ivory bone white text
     draw.text((tx, ty + 2), text, fill=(0, 0, 0, 235), font=f)
     draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0, 190), font=f)
-    draw.text((tx, ty), text, fill=(250, 247, 240, 255), font=f)
+    draw.text((tx, ty), text, fill=(250, 243, 227, 255), font=f)
 
 
 def draw_v3_reticles(canvas: Image.Image, rect: tuple[int, int, int, int], badge: str = "", badge_color: str = "gold"):
@@ -1127,13 +1127,13 @@ def draw_v3_reticles(canvas: Image.Image, rect: tuple[int, int, int, int], badge
     d.line((x + w - pad - L, y + h - pad, x + w - pad, y + h - pad), fill=c, width=2)
     d.line((x + w - pad, y + h - pad - L, x + w - pad, y + h - pad), fill=c, width=2)
     if badge:
-        col = (114, 184, 212) if badge_color == "cyan" else (243, 209, 146)
-        dot_col = (114, 184, 212) if badge_color == "cyan" else (223, 177, 100)
+        col = (110, 164, 255) if badge_color == "cyan" else (255, 225, 161)
+        dot_col = (110, 164, 255) if badge_color == "cyan" else (242, 186, 84)
         f = get_font(17, "semibold")
         tw = int(text_w(d, badge, f))
         bx0, by0 = x + 16, y + 14
         bw, bh = tw + 42, 34
-        d.rounded_rectangle((bx0, by0, bx0 + bw, by0 + bh), radius=17, fill=(9, 11, 16, 206), outline=(*col, 130), width=1)
+        d.rounded_rectangle((bx0, by0, bx0 + bw, by0 + bh), radius=5, fill=(7, 18, 40, 220), outline=(*col, 130), width=1)
         d.ellipse((bx0 + 13, by0 + 13, bx0 + 21, by0 + 21), fill=(*dot_col, 255))
         d.text((bx0 + 29, by0 + 5), badge, fill=(*col, 255), font=f)
 
@@ -1142,7 +1142,7 @@ def draw_v3_wave_overlay(canvas: Image.Image, rect: tuple[int, int, int, int], b
     """Redraw active waveform bars with live playback illumination inside a measured wave slot."""
     x, y, w, h = rect
     d = ImageDraw.Draw(canvas, "RGBA")
-    d.rectangle((x - 2, y - 2, x + w + 2, y + h + 2), fill=(16, 20, 26, 255))
+    d.rectangle((x - 2, y - 2, x + w + 2, y + h + 2), fill=(9, 22, 43, 255))
     n = max(1, len(bins))
     gap = 5
     bw = max(3, (w - (n - 1) * gap) / n)
@@ -1163,7 +1163,7 @@ def draw_v3_progress_line(canvas: Image.Image, cur_s: float, total_s: float):
     d = ImageDraw.Draw(canvas, "RGBA")
     prog_w = int(W * min(1.0, max(0.0, cur_s / max(1e-3, total_s))))
     if prog_w > 0:
-        d.rectangle((0, 0, prog_w, 3), fill=(223, 177, 100, 255))
+        d.rectangle((0, 0, prog_w, 3), fill=(242, 186, 84, 255))
 
 
 def compute_frame_rms_envelope(wav_path: Path, fps: int, total_frames: int) -> list[float]:
@@ -1339,32 +1339,28 @@ def draw_kinetic_intro_fx(
         f_mono = get_font(16, "semibold")
         f_lbl = get_font(16, "medium")
         # REC pill
-        d.rounded_rectangle((hx, hy + 2, hx + 216, hy + 32), radius=15, fill=(12, 15, 22, 195), outline=(255, 255, 255, 36), width=1)
-        d.ellipse((hx + 12, hy + 12, hx + 21, hy + 21), fill=(238, 72, 82, int(255 * pulse)))
+        d.rounded_rectangle((hx, hy + 2, hx + 216, hy + 32), radius=5, fill=(6, 13, 28, 195), outline=(255, 255, 255, 36), width=1)
+        d.ellipse((hx + 12, hy + 12, hx + 21, hy + 21), fill=(216, 67, 57, int(255 * pulse)))
         ff = int((cur_s - int(cur_s)) * FPS)
         tc_txt = f"REC  00:{int(cur_s//60):02d}:{int(cur_s%60):02d}:{ff:02d}"
-        d.text((hx + 29, hy + 7), tc_txt, fill=(244, 241, 234, 238), font=f_mono)
+        d.text((hx + 29, hy + 7), tc_txt, fill=(250, 243, 227, 238), font=f_mono)
         # Live highlight reel scene pill
         if reel_total > 0 and reel_label:
             tag_txt = f"REEL {reel_idx+1:02d}/{reel_total:02d} · {reel_label}"
             tw = int(text_w(d, tag_txt, f_lbl))
             px0 = hx + 228
-            d.rounded_rectangle((px0, hy + 2, px0 + tw + 30, hy + 32), radius=15, fill=(18, 20, 28, 195), outline=(223, 177, 100, 145), width=1)
-            d.text((px0 + 15, hy + 6), tag_txt, fill=(243, 209, 146, 248), font=f_lbl)
+            d.rounded_rectangle((px0, hy + 2, px0 + tw + 30, hy + 32), radius=5, fill=(11, 23, 48, 195), outline=(242, 186, 84, 145), width=1)
+            d.text((px0 + 15, hy + 6), tag_txt, fill=(255, 225, 161, 248), font=f_lbl)
 
-    # 2. Traveling golden specular shimmer sweep across the hero gold accent rule
-    if "slot:gold_rule" in slots:
+    # The measured rule is at rest. Wait for the longer of the two slide-ins
+    # before lighting it, so the glint never detaches from the moving plate.
+    if "slot:gold_rule" in slots and local_t >= 0.72:
         rx, ry, rw, rh = slots["slot:gold_rule"]
-        cycle = (cur_s % 2.4) / 2.4
-        sx = rx + int(rw * cycle)
-        beam_w = 110
-        x0 = max(rx, sx - beam_w // 2)
-        x1 = min(rx + rw, sx + beam_w // 2)
-        if x1 > x0:
-            d.rectangle((x0, ry - 1, x1, ry + rh + 1), fill=(255, 240, 200, 150))
-            cx0 = max(rx, sx - 18)
-            cx1 = min(rx + rw, sx + 18)
-            d.rectangle((cx0, ry - 2, cx1, ry + rh + 2), fill=(255, 252, 238, 245))
+        sx = rx + int(rw * ((local_t - 0.72) % 2.4) / 2.4)
+        for x in range(max(rx, sx - 90), min(rx + rw, sx + 91)):
+            strength = (1 - abs(x - sx) / 90) ** 2
+            d.line((x, ry - 3, x, ry + rh + 2), fill=(242, 186, 84, int(84 * strength)))
+            d.line((x, ry, x, ry + rh - 1), fill=(255, 249, 226, int(255 * strength)))
 
     # 3. Real-time 20-bar champagne-gold audio spectrum visualizer (top-right below brand pill)
     n_bars = 20
@@ -1381,10 +1377,16 @@ def draw_kinetic_intro_fx(
         wave_mod = 0.52 + 0.48 * math.sin(cur_s * (6.8 + bi * 0.7) + bi * 0.9)
         h_val = max(4, int(max_bh * (0.14 + 0.86 * rms_val * bell * wave_mod)))
         bx = ex0 + bi * (bar_w + bar_gap)
-        col = (243, 209, 146, 235) if bi % 3 != 0 else (122, 208, 238, 220)
+        col = (255, 225, 161, 235) if bi % 3 != 0 else (110, 164, 255, 220)
         d.rounded_rectangle((bx, ey_base - h_val, bx + bar_w, ey_base), radius=2, fill=col)
 
     draw_v3_progress_line(frame, cur_s, total_s)
+
+
+def _uses_kinetic_reel(spec: dict, seg: dict) -> bool:
+    return bool(seg.get("kineticIntro", True)) and (
+        bool(seg.get("reelClips")) or "final_mp4" in (spec.get("assets") or {})
+    )
 
 
 def main():
@@ -1392,12 +1394,19 @@ def main():
     ap.add_argument("--script", required=True)
     ap.add_argument("--manifest", help="Path to tts_manifest.json (required unless --validate-only)")
     ap.add_argument("--out-mp4", help="Output MP4 path (required unless --validate-only)")
-    ap.add_argument("--renderer", choices=["html", "pil"], default="html", help="UI rendering engine: html (v3.5 cinema suite, default) or pil (legacy v2)")
+    ap.add_argument("--renderer", choices=["html", "pil"], default="html", help="UI rendering engine: html (v5 cinema desk, default) or pil (legacy v2)")
+    ap.add_argument("--intro-3d", action="store_true",
+                    help="Use the 8.4s Metal workshop ident inside the first HTML kinetic cue (macOS, clang++)")
     ap.add_argument("--validate-only", action="store_true", help="Validate JSON schema, assets, and narration guardrails only")
     args = ap.parse_args()
 
     spec = json.loads(Path(args.script).read_text(encoding="utf-8"))
     errs = validate_script(spec)
+    if args.intro_3d:
+        first = next(iter(spec.get("segments") or []), {})
+        if (args.renderer != "html" or first.get("layout") != "title_overview"
+                or not first.get("cues") or not _uses_kinetic_reel(spec, first)):
+            errs.append("--intro-3d requires a first HTML title_overview cue with a kinetic reel")
     if errs:
         print("[VALIDATE FAIL]", file=sys.stderr)
         for e in errs:
@@ -1415,6 +1424,14 @@ def main():
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     timeline, total_sec = build_timeline(spec, manifest)
+    reel_offset = 0
+    if args.intro_3d:
+        if sys.platform != "darwin":
+            ap.error("--intro-3d requires macOS with Metal and clang++")
+        import film_fx
+        if timeline[0]["nFrames"] <= film_fx.FRAME_COUNT:
+            ap.error("--intro-3d needs a first cue longer than 8.4 seconds to reveal the episode title")
+        reel_offset = film_fx.DISSOLVE_FRAME
     total_frames = sum(x["nFrames"] for x in timeline)
     print(f"[PLAN] {len(timeline)} cues | {total_frames} frames | {total_sec:.2f}s ({total_sec/60:.2f} min)", flush=True)
 
@@ -1502,11 +1519,12 @@ def main():
         kinetic_hero_ov = None
         kinetic_specs_cache: dict[int, tuple[Image.Image, dict[str, tuple[int, int, int, int]]]] = {}
         kinetic_mode = False
+        ident = None
         amb = spec.get("assets", {}).get(seg.get("bgAssetKey", "")) or ambient_default
 
         if use_html:
             if layout == "title_overview":
-                use_kinetic = bool(seg.get("kineticIntro", True)) and (bool(seg.get("reelClips")) or ("final_mp4" in (spec.get("assets") or {})))
+                use_kinetic = _uses_kinetic_reel(spec, seg)
                 if use_kinetic:
                     kinetic_mode = True
                     sid = seg["id"]
@@ -1521,6 +1539,9 @@ def main():
                         hero_html = hr.build_kinetic_intro_hero_html(spec, seg)
                         kinetic_hero_ov, h_slots = html_sess.render_plate(hero_html, transparent=True)
                         slots.update(h_slots)
+                        if args.intro_3d and idx == 1:
+                            signature, _ = html_sess.render_plate(hr.build_kinetic_ident_html(spec, seg), transparent=True)
+                            ident = film_fx.render_frames(kinetic_reels[sid], signature)
                 else:
                     h_str = hr.build_title_overview_html(spec, seg, item["startSec"], total_sec, subtitle="", ambient_path=amb)
                     static_base, slots = html_sess.render_plate(h_str)
@@ -1620,15 +1641,20 @@ def main():
 
                 if use_html:
                     if layout == "title_overview":
-                        if kinetic_mode:
+                        if ident is not None and f_i < reel_offset:
+                            frame = next(ident)
+                        elif kinetic_mode:
                             sid = seg["id"]
                             reel = kinetic_reels[sid]
                             chrome_ov, _ = kinetic_chromes[sid]
-                            bg_rgb, r_idx, r_tot, r_lbl = reel.render_frame(frames_written)
+                            # Only the reel and hero animation are delayed. Voice, captions and REC stay on the timeline.
+                            reel_f = frames_written - (reel_offset if item["segIndex"] == 0 else 0)
+                            plate_t = local_t if ident is None else max(0, f_i - film_fx.TITLE_FRAME) / FPS
+                            bg_rgb, r_idx, r_tot, r_lbl = reel.render_frame(reel_f)
                             frame = Image.alpha_composite(bg_rgb.convert("RGBA"), chrome_ov).convert("RGB")
                             frame_slots = dict(slots)
                             if item["cueIndex"] == 0 and kinetic_hero_ov is not None:
-                                frame = composite_animated_rgba(frame, kinetic_hero_ov, local_t, slide_dy=40, fade_dur=0.72)
+                                frame = composite_animated_rgba(frame, kinetic_hero_ov, plate_t, slide_dy=40, fade_dur=0.72)
                             else:
                                 n_m = max(1, len(seg.get("metrics", [])))
                                 frac_m = local_t / max(0.1, item["speechDur"] or dur)
@@ -1640,7 +1666,9 @@ def main():
                                 frame_slots.update(sp_slots)
                                 frame = composite_animated_rgba(frame, sp_ov, local_t, slide_dy=30, fade_dur=0.60)
                             rms_v = rms_env[frames_written] if frames_written < len(rms_env) else 0.25
-                            draw_kinetic_intro_fx(frame, cur_s, local_t, r_idx, r_tot, r_lbl, rms_v, frame_slots, total_sec)
+                            draw_kinetic_intro_fx(frame, cur_s, plate_t, r_idx, r_tot, r_lbl, rms_v, frame_slots, total_sec)
+                            if ident is not None and f_i < film_fx.FRAME_COUNT:
+                                frame = Image.blend(next(ident), frame, film_fx.transition_weight(f_i))
                         else:
                             frame = static_base.copy()
                             draw_v3_progress_line(frame, cur_s, total_sec)
@@ -1683,15 +1711,17 @@ def main():
                         frame.paste(main_frames[src_i], (rect[0], rect[1]))
                         active_tr = cue.get("activeTrack", "raw")
                         is_raw = (active_tr == "raw")
-                        lbl = "ON AIR · 模型直出干声（零配乐）" if is_raw else "ON AIR · 终剪成片混音"
+                        raw_lbl = seg.get("rawOnAirLabel") or "ON AIR · 模型直出干声（零配乐）"
+                        fin_lbl = seg.get("finalOnAirLabel") or "ON AIR · 终剪成片混音"
+                        lbl = raw_lbl if is_raw else fin_lbl
                         draw_v3_reticles(frame, rect, badge=lbl if cue.get("pureWatchDuration") else "", badge_color="cyan" if is_raw else "gold")
                         if cue.get("pureWatchDuration"):
                             rw, fw = audio_waves[seg["id"]]
                             pf = min(1.0, max(0.0, local_t / max(0.1, float(cue["pureWatchDuration"]))))
                             if is_raw and "wave:raw" in slots:
-                                draw_v3_wave_overlay(frame, slots["wave:raw"], rw, pf, (114, 184, 212))
+                                draw_v3_wave_overlay(frame, slots["wave:raw"], rw, pf, (110, 164, 255))
                             elif (not is_raw) and "wave:final" in slots:
-                                draw_v3_wave_overlay(frame, slots["wave:final"], fw, pf, (223, 177, 100))
+                                draw_v3_wave_overlay(frame, slots["wave:final"], fw, pf, (242, 186, 84))
                         draw_v3_progress_line(frame, cur_s, total_sec)
                     elif layout == "takeaway_card":
                         n_r = max(1, len(seg.get("rules", [])))
@@ -1770,6 +1800,8 @@ def main():
                 proc.stdin.write(frame.tobytes())
                 frames_written += 1
         finally:
+            if ident is not None:
+                ident.close()
             for vf in (main_frames, top_frames, bot_frames):
                 if vf is not None and hasattr(vf, "close"):
                     vf.close()

@@ -1,4 +1,4 @@
 interface:
   display_name: "三维分镜预演 · Metal"
-  short_description: "用本机 Metal 渲染三维白模、动作特写和特效，交付视频与分镜播放器"
-  default_prompt: "用 $metal-previs 按现有分镜做三维白模预演，保留已认可的造型和镜头，直接渲染运动参考视频并附分镜播放器。"
+  short_description: "L1 纯球柱空间白模与 L2 人物动作白模，共用运镜与节拍，支持同帧对照"
+  default_prompt: "用 $metal-previs 根据这场剧本制作三维白模，按用途选 L1 极简空间或 L2 人物动作，排好运镜和快慢，交付无声运动参考、分镜播放器和复核记录。"

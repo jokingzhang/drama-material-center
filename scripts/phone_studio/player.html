@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手机屏幕演播台 · 04</title>
+<style>
+:root{color-scheme:dark;--text:#f3f2fb;--muted:#9e9eae;--line:#303039;--accent:#bea4ff;--bg:#111115;font:15px/1.55 "PingFang SC",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg)}header,.tools,#row,.seek{display:flex;align-items:center;gap:10px}header{height:74px;padding:0 24px;border-bottom:1px solid var(--line);background:#17171c}header strong{font-size:18px;letter-spacing:.08em}header span,small,dt{font-size:12px;color:var(--muted)}header span,#time{font-variant-numeric:tabular-nums}header a:first-of-type,#time{margin-left:auto}a{color:var(--accent);text-decoration:none}button,input,select{font:inherit}button,select,input:not([type=range]){border:1px solid var(--line);padding:9px 12px;border-radius:8px;color:inherit;background:#202027}button,select{cursor:pointer}button:disabled{opacity:.4;cursor:default}button:hover:not(:disabled),[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}:focus-visible{outline:2px solid var(--accent)}main{display:grid;grid-template-columns:clamp(245px,23vw,336px) 1fr clamp(240px,22vw,338px);height:calc(100dvh - 74px)}aside{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}.tools{padding:16px}select{flex:1}#list{overflow:auto;padding:0 12px 30px}#list button{display:flex;width:100%;align-items:center;text-align:left;padding:10px;gap:14px;margin-bottom:5px;border-color:transparent;background:transparent}#list [aria-current=true]{background:#2a243b;border-color:#59457a}#list img{width:38px;aspect-ratio:9/16;border-radius:4px}#list small{display:block;letter-spacing:.05em}#list b{font-weight:500;font-size:14px}#list em{color:#99dec1;font-style:normal}section{display:flex;flex-direction:column;padding:20px;gap:17px;min-width:0;min-height:0}.stage{display:flex;flex:1;min-height:0;align-items:center;justify-content:center;overflow:hidden;border-radius:12px;background:radial-gradient(ellipse at center,#33303f,#202027);padding:18px}.stage.green{background:#00ff00}.stage.black{background:#000}video,#still{display:block;height:100%;max-width:100%;object-fit:contain;aspect-ratio:9/16}.rim:not(.wide) video,.rim #still{outline:6px solid #080809;box-shadow:0 0 0 8px #838189,0 16px 28px #0005;border-radius:clamp(13px,3vh,36px)}[hidden]{display:none!important}.seek input{accent-color:var(--accent);min-width:0;flex:1}.seek{font-size:13px}#play{background:var(--accent);color:#1b1230;min-width:65px;font-weight:700}article{padding:24px 20px;border-left:1px solid var(--line);background:#17171c;overflow:auto}h1{font-size:24px;line-height:1.35;font-weight:600;margin:7px 0 24px}dt{margin-top:16px}dd{margin:2px 0}p{font-size:13px;color:#cac6d6}hr{border:none;border-bottom:1px solid var(--line);margin:24px 0}#stops{display:grid;gap:7px;margin-top:12px}#stops button{text-align:left;font-size:13px}#stops b{display:inline-block;width:58px;font-variant-numeric:tabular-nums}#links a{display:block;margin-top:10px}#links a:before{content:"↓ ";color:#a7a4b0}#row{flex-wrap:wrap;font-size:13px}#row select{max-width:110px;padding:7px}#keys{margin-left:auto}body.clean main{display:block;height:100dvh}body.clean header,body.clean aside,body.clean article,body.clean .seek,body.clean #row{display:none}body.clean section{padding:0;height:100%}body.clean .stage{padding:0;border-radius:0;background:#000}body.clean .stage>*{outline:0;box-shadow:none;border-radius:0}
+@media(max-width:930px){main{height:auto;grid-template-columns:245px 1fr}aside,section{height:calc(100dvh - 75px)}article{grid-column:1/-1}#keys{display:none}#stops{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:650px){header{height:56px;padding:0 12px}header strong{font-size:15px}header span{display:none}main{display:flex;flex-direction:column}section{order:-1;height:76dvh;padding:10px}aside{height:38dvh}article{overflow:visible}.tools{padding:8px}#list{padding:0 8px}#row button{font-size:12px;padding:7px}#list img{width:28px}body.clean section{height:100dvh}}
+</style>
+<header><strong>手机屏幕演播台</strong><span>04　／　离线预览</span><a href="screens.json" download>配置 JSON</a><a href="manifest.json" download>校验清单</a></header>
+<main><aside><div class="tools"><select aria-label="按集筛选" id="ep"><option value="">全部分集</option></select><button id="reset">首条</button></div><div id="list"></div></aside>
+<section><div id="row"><button id="rim" aria-pressed="true">机框</button><select id="back" aria-label="预览背景"><option value="">深灰</option><option value="black">纯黑</option><option value="green">绿幕</option></select><button id="clean">净屏</button><small id="keys">空格 播停　← → 逐帧</small></div>
+<div id="stage" class="stage rim" title="双击切换净屏，Esc 退出"><video id="video" playsinline muted preload="metadata" hidden></video><img alt="净屏画面" id="still" hidden></div>
+<div class="seek"><button id="play">播放</button><input type="range" min="0" value="0" id="slider" aria-label="时间"><output id="time"></output></div></section>
+<article><small id="id"></small><h1 id="title"></h1><dl><dt>载体</dt><dd id="device"></dd><dt>来源</dt><dd id="source"></dd><dt>介质</dt><dd id="mode"></dd></dl><p id="note"></p><hr><small>状态切点</small><div id="stops"></div><hr><div id="links"></div><p>修改配置后用同一份 JSON 重新导出。净屏双击返回，静帧可点切点查看对应状态。</p></article></main>
+<script>
+const data=/*__DATA__*/;
+const $=id=>document.getElementById(id), v=$('video'), still=$('still'), slider=$('slider'), steps=$('stops');
+const captions={voice:'语音',offer:'预估',debt:'当前懒债',power:'关机滑块',off:'黑屏',home:'首页',install:'安装 / 下载',task:'本单状态',permanent:'永久确认',locked:'永久生效',alert:'系统警示',lock:'锁屏',call:'通话',message:'消息',transfer:'转账',timer:'计时',photo:'照片',album:'回放',score:'成绩'};
+let s,cache=[];
+function button(parent,text,handler){const b=document.createElement('button');b.textContent=text;b.onclick=handler;parent.append(b);return b}
+function list(){
+  cache=data.shots.filter(q=>!$('ep').value||q.episode===$('ep').value);
+  $('list').replaceChildren();
+  for(const q of cache){
+    const b=button($('list'),'',()=>openShot(q));b.dataset.id=q.id;
+    const pic=document.createElement('img'),box=document.createElement('div'),num=document.createElement('small'),name=document.createElement('b');
+    pic.src=q.png;pic.alt='';pic.loading='lazy';num.textContent=q.id+'　'+q.seconds.toFixed(1)+'s ';
+    if(q.mp4||q.preview){const tag=document.createElement('em');tag.textContent=' MP4';num.append(tag)}
+    name.textContent=q.title;box.append(num,name);b.append(pic,box)
+  }
+}
+function seek(t){
+  t=Math.max(0,Math.min(s.seconds,t));v.pause();
+  if(s.mp4||s.preview) v.currentTime=Math.min(t,s.seconds-1/data.fps);
+  else still.src=s.stops.filter(a=>a.at<=t).pop().png;
+  sync(t)
+}
+function sync(t){
+  slider.value=t;$('time').textContent=t.toFixed(2)+' / '+s.seconds.toFixed(2);
+  for(let i=0;i<s.stops.length;i++) steps.children[i].setAttribute('aria-pressed',String(t>=s.stops[i].at && (!s.stops[i+1]||t<s.stops[i+1].at)))
+}
+function openShot(q){
+  v.pause();s=q;
+  const movie=q.mp4||q.preview, landscape=!!q.preview&&!q.mp4;
+  v.hidden=!movie;still.hidden=!!movie;
+  v.style.aspectRatio=landscape?'16/9':'9/16';
+  $('stage').classList.toggle('wide',landscape);
+  if(movie){v.poster=landscape?'':q.png;v.src=movie} else {v.removeAttribute('src');v.load();still.src=q.png}
+  for(const b of $('list').children)b.setAttribute('aria-current',String(b.dataset.id===q.id));
+  for(const k of ['title','device','source','note'])$(k).textContent=q[k]||'';
+  $('id').textContent=q.id+'　／　'+q.category;
+  $('mode').textContent=movie?(landscape?'1920 × 1080　':'1080 × 1920　')+data.fps+' fps':'代表静帧 · 可切换状态';
+  $('play').disabled=!movie;$('play').textContent=movie?'播放':'静帧';
+  slider.max=q.seconds;slider.step=1/data.fps;steps.replaceChildren();
+  q.stops.forEach(a=>{const b=button(steps,'',()=>seek(a.at)),n=document.createElement('b');n.textContent=a.at.toFixed(2)+'s';b.append(n,(captions[a.view]||a.view))});
+  $('links').replaceChildren();
+  for(const [href,label] of [[q.png,'代表图 PNG'],[q.mp4,'净屏 MP4'],[q.preview,'16:9 贴屏预览'],[q.mp4QA?.strip,'解码抽帧']]){
+    if(href){const a=document.createElement('a');a.textContent=label;a.href=href;a.download='';$('links').append(a)}
+  }
+  sync(movie?0:q.poster);
+}
+function toggle(){if(!s.mp4&&!s.preview)return;if(v.paused){if(v.ended)v.currentTime=0;v.play().catch(()=>{$('mode').textContent='无法播放，请核对媒体路径'})}else v.pause()}
+v.onplay=()=>$('play').textContent='暂停';v.onpause=()=>$('play').textContent=s.mp4||s.preview?'播放':'静帧';
+v.ontimeupdate=()=>{if(s.mp4||s.preview) sync(v.currentTime)};
+$('play').onclick=toggle;slider.oninput=()=>seek(+slider.value);
+$('rim').onclick=()=>$('rim').setAttribute('aria-pressed',String($('stage').classList.toggle('rim')));
+$('back').onchange=()=>{for(const x of ['green','black'])$('stage').classList.toggle(x,$('back').value===x)};
+$('clean').onclick=$('stage').ondblclick=()=>document.body.classList.toggle('clean');
+$('reset').onclick=()=>openShot(cache[0]);$('ep').onchange=()=>{list();openShot(cache[0])};
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'){document.body.classList.remove('clean');return}
+  if(['INPUT','SELECT'].includes(e.target.tagName))return;
+  if(e.code==='Space'){e.preventDefault();toggle()}
+  if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();seek(+slider.value+(e.key==='ArrowRight'?1:-1)/data.fps)}
+});
+for(const ep of [...new Set(data.shots.map(q=>q.episode))].sort())$('ep').append(new Option(ep,ep));
+list();openShot(data.shots.find(q=>q.id===location.hash.slice(1))||data.shots[0])
+</script></html>

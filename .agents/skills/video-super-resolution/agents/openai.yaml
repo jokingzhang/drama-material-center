@@ -1,0 +1,4 @@
+interface:
+  display_name: "本地视频超分"
+  short_description: "在 Mac 上将单条或整批短剧原片超分到 2K，保留原声并检查帧数和画幅"
+  default_prompt: "用 $video-super-resolution 把选定的 720p 原片在本机超分到 2K，保留原声和原帧率，输出剪映用的高码率版本。"

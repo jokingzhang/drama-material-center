@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""v3.5 Editorial Cinema & Color-Suite HTML/CSS UI Renderer for film-study-masterclass.
+"""v5 · 兜导拉片工坊 / 电影剪辑台. Offline 1920×1080 study plates.
 
-Upgraded aesthetics for 16:9 widescreen cinema viewing:
-- Editorial triple-font system: Songti SC (cinematic serif headlines) + PingFang SC (crisp body) + SF Mono (tabular technical metadata)
-- Subtle inline SVG film-grain texture + ambient scene color bleed + ultra-fine champagne-gold (#DFB164) specular edge highlights
-- Frameless monitor viewfinders with delicate corner reticles & deep studio drop shadows
-- Accordion-focus 36:64 split_prompt layout putting storyboard prompts front-and-center with refined semantic highlights
-- 100% backward-compatible with existing study-script JSON schemas.
+The lower 108px belong to subtitles. Video, waveform and motion slots are
+measured in CSS pixels and repainted by render_study_video at 30 fps.
 """
 from __future__ import annotations
 
@@ -19,7 +15,7 @@ from pathlib import Path
 
 W, H = 1920, 1080
 DEFAULT_BRAND_TEXT = "兜导AIGC"
-DEFAULT_BRAND_LOGO = "ops-workspace/brand/capybara-director.png"
+DEFAULT_BRAND_LOGO = str(Path(__file__).resolve().parents[4] / "ops-workspace/brand/capybara-director.png")
 
 
 def _file_data_uri(path: str | None) -> str:
@@ -54,7 +50,7 @@ def format_prompt_html(raw: str) -> str:
             r'<span class="node-chip"><span class="node-dot"></span>\1</span>',
             s,
         )
-        # Highlight 【...】 with champagne-gold editorial marker
+        # Highlight 【...】 with an amber paper marker
         s = re.sub(
             r"【([^】]+)】",
             r'<mark class="hl-gold">\1</mark>',
@@ -67,11 +63,11 @@ def format_prompt_html(raw: str) -> str:
             s,
         )
         # Highlight hard-rule audio phrases
-        for kw in ("不要背景音乐", "不要字幕", "不使用配乐"):
+        for kw in ("不要背景音乐", "不要字幕", "不使用配乐", "严禁背景音乐", "禁止硬切"):
             s = s.replace(kw, f'<mark class="hl-rose">{kw}</mark>')
 
         # Highlight shot prefix: 镜头01｜00:00.0—00:03.0｜...
-        m = re.match(r"^(镜头\d+\s*[｜|]\s*[0-9:\.—\-]+)\s*[｜|]\s*(.*)$", s)
+        m = re.match(r"^(镜头\d+\s*[｜|]\s*[0-9:.–—\-]+s?)\s*[｜|]\s*(.*)$", s)
         if m:
             lines_out.append(
                 f'<div class="shot-line"><span class="shot-tc">{m.group(1)}</span>'
@@ -92,1243 +88,452 @@ def format_prompt_html(raw: str) -> str:
     return "\n".join(lines_out)
 
 
-# Ultra-subtle SVG film grain data URI
-FILM_GRAIN_SVG = (
-    "data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E"
-    "%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E"
-    "%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E"
-)
+# All decoration is local. The SVG tiles do not participate in layout or slot measurement.
+def _svg_tile(width: int, height: int, drawing: str) -> str:
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{drawing}</svg>'
+    return "url(data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode("ascii") + ")"
+
+
+FILM_GRAIN_SVG = _svg_tile(180, 180, """
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".82"
+        numOctaves="3" stitchTiles="stitch"/></filter>
+    <rect width="100%" height="100%" filter="url(#grain)"/>
+""")
+PERFS = _svg_tile(16, 32, '<rect x="2" y="3" width="12" height="18" rx="3" fill="#FFE1A1"/>')
+BLUEPRINT = _svg_tile(424, 260, """
+    <g stroke="#FFE1A1" stroke-width="1.5" fill="none">
+      <path d="M0 120h72m10 0c65 0 32-72 94-72h42m0 0c60 0 15 90 92 90h36m10 0c36 0 22-18 68-18
+        M82 120c60 0 30 86 110 86h46m10 0c73 0 18-68 98-68"/>
+      <rect x="176" y="28" width="42" height="40" rx="4"/>
+      <rect x="192" y="187" width="46" height="38" rx="4"/>
+      <circle cx="77" cy="120" r="5"/><circle cx="243" cy="206" r="5"/><circle cx="351" cy="138" r="5"/>
+      <path d="M182 56l10-13 9 7 5-7 7 13zM205 200l19 7-19 7z"/>
+    </g>
+""")
+
+# A printed projector seal recurs on the director's notes, contact sheet and rule cards.
+PROJECTOR = """<svg class="projector" viewBox="0 0 52 52" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="26" cy="26" r="24"/><circle cx="26" cy="26" r="21" stroke-dasharray="1 3" opacity=".6"/>
+  <circle cx="18" cy="18" r="6.2"/><circle cx="31.5" cy="17" r="5"/>
+  <path d="M18 17.8v.4M31.5 16.8v.4M33 27l7-3v10l-7-3M23 35l-5 6m7-6 5 6"/>
+  <rect x="13" y="24.5" width="19" height="10" rx="2"/><path d="M17 29.5h5"/>
+</svg>"""
 
 BASE_CSS = f"""
-@charset "UTF-8";
-* {{ box-sizing: border-box; margin: 0; padding: 0; }}
 :root {{
-  --bg: #07080B;
-  --surface-1: rgba(18, 20, 25, 0.74);
-  --surface-2: rgba(25, 28, 36, 0.84);
-  --surface-elev: rgba(30, 33, 43, 0.88);
-  --hairline: rgba(255, 255, 255, 0.065);
-  --specular: rgba(255, 255, 255, 0.13);
-  --text-pri: #F4F1EA;
-  --text-sec: #B2B6C2;
-  --text-dim: #686E7F;
-  --gold: #DFB164;
-  --gold-bright: #F3D192;
-  --gold-soft: rgba(223, 177, 100, 0.13);
-  --cyan: #72B8D4;
-  --cyan-soft: rgba(114, 184, 212, 0.13);
-  --rose: #D9727F;
-  --rose-soft: rgba(217, 114, 127, 0.15);
-  --emerald: #67C09C;
-  --emerald-soft: rgba(103, 192, 156, 0.14);
-  --font-serif: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
-  --font-sans: "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-  --font-mono: "SF Mono", "SFNSMono", ui-monospace, Menlo, monospace;
+  --grain: {FILM_GRAIN_SVG};
+  --perfs: {PERFS};
+  --blueprint: {BLUEPRINT};
+  --safe: 108px;
+  --w: {W}px; --h: {H}px;
 }}
+""" + """
+* { box-sizing: border-box; margin: 0; padding: 0; min-width: 0; }
+:root {
+  --night: #060D1C; --velvet: #0B1730; --paper: #FAF3E3;
+  --gold: #F2BA54; --light: #FFE1A1; --red: #D84339;
+  --cobalt: #2A63D4; --blue: #6EA4FF;
+  --secondary: #C9D4E5; --dim: #96A7C0;
+  --edge: rgba(184,205,239,.19); --brass: rgba(242,186,84,.52);
+  --foil: linear-gradient(109deg,#E5A84A,#FFE1A1 34%,#F2BA54 78%,#FADB90);
+  --deck: linear-gradient(145deg,rgba(24,44,76,.95),rgba(10,24,47,.96) 85%);
+  --lift: inset 0 1px 0 rgba(250,243,227,.11), 0 12px 30px -12px #010617;
+  --focus: inset 0 1px 0 #FFE1A18A, 0 12px 30px -12px #010512, 0 0 23px #F2BA5410;
+  --serif: "Songti SC", STSong, Georgia, serif;
+  --sans: "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: "SF Mono", SFNSMono, Menlo, monospace;
+}
+html, body {
+  width: var(--w); height: var(--h); overflow: hidden; background: var(--night);
+  color: var(--paper); font: 500 26px/1.42 var(--sans);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  overflow-wrap: anywhere;
+}
+.stage {
+  position: relative; width: 100%; height: 100%; isolation: isolate;
+  background: radial-gradient(ellipse 880px 610px at 3% 28%,#F2BA541A,transparent 83%),
+              radial-gradient(ellipse 980px 800px at 82% 25%,#2A63D41A,transparent),
+              linear-gradient(115deg,var(--night),var(--velvet) 56%,var(--night));
+}
+.ambient-bg {
+  position: absolute; inset: 0; background: center / cover no-repeat;
+  filter: blur(78px) saturate(.75); opacity: .075;
+}
+.stage::before, .stage::after, .film-grain, .blueprint {
+  content: ""; position: absolute; pointer-events: none;
+}
+.stage::before, .stage::after {
+  width: 16px; top: 105px; bottom: calc(var(--safe) + 14px);
+  background: var(--perfs) repeat-y; opacity: .06;
+}
+.stage::before { left: 12px; }
+.stage::after { right: 12px; }
+.film-grain { inset: 0; background: var(--grain); opacity: .045; }
+.blueprint {
+  top: 0; right: 0; width: 66%; height: 74%; background: var(--blueprint);
+  opacity: .05; transform: skewY(-9deg);
+}
+.main { position: absolute; inset: 108px 52px calc(var(--safe) + 16px); }
+.subtitle-wrap {
+  position: absolute; inset: auto 0 0; height: var(--safe); font-size: 40px;
+  display: grid; place-items: center; text-align: center; text-shadow: 0 2px 5px black;
+  background: linear-gradient(transparent,rgba(2,6,15,.7));
+}
 
-html, body {{
-  width: 1920px;
-  height: 1080px;
-  overflow: hidden;
-  background: var(--bg);
-  color: var(--text-pri);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}}
+/* The top strip is also rendered alone into a 92px crop for cinema_watch. */
+.topbar, .cw-overlay, .ki-top, .slate, .brand-plate, .topbar-right {
+  display: flex; align-items: center;
+}
+.topbar, .cw-overlay {
+  position: relative; height: 86px; padding: 4px 52px 0; gap: 28px;
+  background: linear-gradient(105deg,#101F38,#09162B 50%,#060D1C);
+  border-bottom: 1px solid #FFE1A133; box-shadow: 0 8px 24px #02071542;
+}
+.topbar-progress { position: absolute; left: 0; top: 0; height: 3px; background: var(--foil); }
+.slate { gap: 16px; flex: none; font: 600 18px/1 var(--mono); letter-spacing: 1px; color: var(--light); }
+.scene {
+  padding: 10px 21px; color: #121C2C; background: var(--foil);
+  clip-path: polygon(0 0,100% 0,100% 100%,0 100%,0 74%,4% 62%,4% 38%,0 26%);
+}
+.slate .ep { border-right: 1px solid #FFE1A145; padding: 4px 22px 4px 0; }
+.chapter-title { font-size: 29px; font-weight: 600; line-height: 1.25; letter-spacing: .6px; }
+.topbar-right { margin-left: auto; gap: 28px; flex: none; }
+.timecode { color: var(--secondary); font: 500 18px/1 var(--mono); letter-spacing: .04em; }
+.timecode b { color: var(--gold); font-weight: 500; }
+.brand-plate {
+  position: relative; flex: none; height: 54px; padding: 0 18px 0 6px; gap: 12px;
+  border: 1px solid transparent; border-radius: 28px 7px 7px 28px;
+  background: linear-gradient(118deg,#172947,#0A152A 76%) padding-box,
+              linear-gradient(117deg,#F2BA54,#FFF2CD 21%,#73624A 61%,#FADCA2) border-box;
+  box-shadow: inset 0 2px 0 #FFFFFF16,0 5px 14px #02071280;
+  font: 700 22px/1 var(--sans); letter-spacing: 1px;
+}
+.brand-plate::before {
+  content: ""; position: absolute; inset: 1px; border-radius: inherit;
+  background: repeating-linear-gradient(#FFFFFF06 0 1px,transparent 1px 3px);
+}
+.brand-plate img {
+  width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--light);
+}
+.slashes {
+  width: 6px; height: 19px; transform: skewX(-29deg); margin: 0 3px 0 13px;
+  background: var(--paper); box-shadow: -10px 0 var(--red),10px 0 var(--red);
+}
+.cw-overlay { height: 92px; gap: 20px; }
+.cw-left { flex: none; display: grid; justify-items: start; gap: 6px; }
+.cw-left .slate { font-size: 15px; }
+.cw-left .scene { padding: 4px 14px; }
+.cw-left .ep { border: none; padding: 0; }
+.cw-label { font-size: 20px; color: var(--light); line-height: 1.2; }
+.cw-q { flex: 1; font-size: 23px; line-height: 1.36; border-left: 1px solid var(--brass); padding-left: 24px; }
+.cw-questions { display: flex; gap: 24px; align-items: center; }
+.cw-questions strong { flex: none; color: var(--light); }
+.cw-questions p::first-letter { color: var(--gold); }
 
-.stage {{
-  position: relative;
-  width: 1920px;
-  height: 1080px;
-  overflow: hidden;
-  background: radial-gradient(1100px 620px at 14% 8%, rgba(223, 177, 100, 0.065), transparent 60%),
-              radial-gradient(960px 640px at 88% 88%, rgba(114, 184, 212, 0.055), transparent 62%),
-              #07080B;
-}}
+/* A video paste covers the entire measured box. Keep bezels and ticks outside. */
+.monitor-card, .cmp-mon-img {
+  position: relative; background: #040A16; box-shadow: 0 0 0 1px #FFE1A14A, var(--lift);
+}
+.monitor-card::after, .cmp-mon-img::after {
+  content: ""; position: absolute; left: 40%; width: 20%; height: 5px; top: -6px;
+  background: repeating-linear-gradient(90deg,var(--light) 0 1px,transparent 1px 10px);
+  opacity: .54;
+}
+.monitor-card img, .cmp-mon-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.au-monitor img { object-fit: contain; }
+.reticle { position: absolute; width: 19px; height: 19px; border: 0 solid #FFF3D4A6; }
+.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+.shot-badge, .on-air-pill {
+  position: absolute; left: 18px; top: 16px; padding: 5px 15px; font-size: 17px;
+  background: #071228DC; color: var(--light); border: 1px solid var(--brass); border-radius: 5px;
+}
+.shot-badge-dot, .on-air-dot, .node-dot {
+  display: inline-block; width: .38em; height: .38em; margin: 0 .45em .12em 0;
+  background: currentColor; border-radius: 50%;
+}
+.on-air-dot { color: var(--red); }
+.sp-grid, .ab-grid, .cmp-grid, .au-grid { display: grid; height: 100%; grid-template-rows: minmax(0,1fr); gap: 28px; }
+.sp-left, .ab-left, .au-left, .cmp-left { display: grid; min-height: 0; gap: 18px; }
+.director-note, .ab-detail, .cmp-right, .wave-panel, .asset-card, .cmp-mon-wrap {
+  position: relative; border-radius: 10px; border: 1px solid var(--edge);
+  background: var(--deck); box-shadow: var(--lift);
+}
+.director-note, .ab-detail, .cmp-right {
+  padding: 23px 28px; background: radial-gradient(ellipse at top left,#F2BA5415,transparent 64%),var(--deck);
+}
+.stamp { display: flex; align-items: center; gap: 13px; color: var(--light); }
+.projector { width: 43px; height: 43px; flex: none; }
+.paper-tag {
+  background: var(--foil); color: #111B2E; font: 700 20px/1 var(--sans);
+  letter-spacing: 2px; padding: 7px 21px 7px 14px;
+  clip-path: polygon(0 0,100% 0,95% 50%,100% 100%,0 100%);
+}
+.imprint { color: var(--light); font: 500 15px/1.2 var(--mono); letter-spacing: .13em; }
+.stamp::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg,var(--brass),transparent); }
 
-.ambient-bg {{
-  position: absolute;
-  inset: -60px;
-  background-size: cover;
-  background-position: center;
-  filter: blur(72px) saturate(1.1) brightness(0.22);
-  opacity: 0.72;
-  transform: scale(1.12);
-  pointer-events: none;
-}}
+/* Prompt desk. Body always keeps 1172px out of 1920px. */
+.sp-grid { grid-template-columns: 616px 1fr; }
+.sp-left { grid-template-rows: 346px auto minmax(0,1fr); gap: 14px; }
+.param-strip {
+  padding: 12px 16px; display: flex; align-items: center; gap: 15px; font-size: 20px;
+  background: linear-gradient(115deg,#2A63D432,#2A63D413); border-left: 3px solid var(--blue);
+  color: #D8E6FF; line-height: 1.42;
+}
+.param-val { text-wrap: balance; }
+.param-label {
+  font: 700 15px/1 var(--mono); letter-spacing: 1px; flex: none; color: #BED6FF;
+  border: 1px solid #6EA4FF99; border-radius: 4px; padding: 7px 9px; background: #2A63D439;
+}
+.director-note { display: flex; flex-direction: column; gap: 14px; }
+.dn-headline { margin: 15px 0 10px; font: 700 33px/1.34 var(--serif); color: var(--light); text-wrap: pretty; }
+.dn-body { color: #E2E9F3; line-height: 1.54; font-size: 26px; }
+.dn-refs { display: flex; gap: 18px; align-items: center; margin-top: auto; padding-top: 13px; border-top: 1px solid var(--edge); }
+.mini-ref { display: flex; align-items: center; gap: 9px; font-size: 18px; color: var(--secondary); }
+.mini-ref img { flex: none; width: 68px; height: 42px; object-fit: cover; border-radius: 4px; }
+.dn-refs:has(:nth-child(4)) .mini-ref img { width: 48px; }
+.sp-right, .au-right { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.sp-right-head { display: flex; align-items: center; gap: 18px; justify-content: space-between; padding: 2px 4px 4px; }
+.sp-right-title { font: 700 36px/1.3 var(--serif); }
+.sp-right-meta { flex: none; color: var(--light); font: 600 18px/1 var(--mono); letter-spacing: 1px; }
+.accordion-list { min-height: 0; display: flex; flex: 1; flex-direction: column; gap: 12px; }
+.acc-collapsed, .acc-exp-header { display: flex; align-items: center; gap: 16px; }
+.acc-collapsed {
+  padding: 0 26px; color: #BDCAE0; min-height: 68px; background: linear-gradient(90deg,#192E50AA,#10203A66);
+  border-bottom: 1px solid var(--edge); border-radius: 4px;
+}
+.acc-tag { font-size: 25px; line-height: 1.32; }
+.acc-collapsed::after { content: ""; margin-left: auto; flex: none; width: 16px; height: 2px; background: #B7C9E36E; }
+.acc-expanded {
+  flex: 1; min-height: 0; padding: 25px 32px; border: 1px solid var(--brass); border-radius: 9px;
+  box-shadow: var(--focus); position: relative; display: flex; flex-direction: column; gap: 20px;
+  background: radial-gradient(ellipse at top left,#F2BA5421,transparent 64%),linear-gradient(140deg,#162842,#0B1A32 85%);
+}
+.acc-expanded::before, .asset-card.active::before {
+  content: ""; position: absolute; top: -1px; left: 2%; width: 40%; height: 2px;
+  background: linear-gradient(90deg,transparent,var(--light) 35%,var(--gold) 65%,transparent);
+}
+.acc-exp-header { border-bottom: 1px solid #FFE1A139; padding-bottom: 19px; justify-content: space-between; }
+.acc-exp-tag { font: 650 31px/1.36 var(--sans); color: var(--light); text-wrap: balance; }
+.acc-exp-pill { flex: none; color: var(--light); font: 600 16px/1.2 var(--mono); letter-spacing: 1.4px; }
+.prompt-body { font-size: 36px; line-height: 1.6; margin-block: auto; }
+.prompt-body.dense { font-size: 32px; line-height: 1.54; }
+.prompt-body > * + * { margin-top: .4em; }
+.p-subhead { font-weight: 700; color: var(--light); }
+.p-spacer { height: .2em; }
+mark, .node-chip {
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; border-radius: .13em;
+  padding: .035em .25em; margin-right: .24em; font-weight: 650;
+}
+.hl-gold { color: #142034; background: var(--foil); font-size: .88em; }
+.hl-rose { background: #D843393D; color: #FFB8AB; box-shadow: inset 3px 0 var(--red); }
+.hl-quote { color: #FFF9EE; font-family: var(--serif); font-weight: 700; text-shadow: 0 1px 8px #FFE1A129; }
+.node-chip {
+  font: 600 .8em/1.3 var(--mono); color: #D3E4FF; padding: .12em .36em;
+  background: linear-gradient(135deg,#2A63D475,#18387880); border: 1px solid #6EA4FF99;
+  box-shadow: inset 0 1px 0 #BFD8FF36;
+}
+.node-dot { color: var(--blue); }
+.shot-line, .num-line { display: flex; align-items: baseline; gap: .5em; }
+.shot-tc, .num-idx { flex: none; font: 600 .77em/1.4 var(--mono); color: var(--light); }
 
-.film-grain {{
-  position: absolute;
-  inset: 0;
-  background-image: url("{FILM_GRAIN_SVG}");
-  background-size: 180px 180px;
-  opacity: 0.036;
-  mix-blend-mode: overlay;
-  pointer-events: none;
-  z-index: 30;
-}}
+/* Contact sheet. Preserve the full reference, including multi-view boards. */
+.ab-grid { grid-template-columns: 672px 1fr; }
+.ab-left { grid-template-rows: 378px minmax(0,1fr); }
+.ab-detail { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.ab-detail-title { color: var(--light); font: 700 31px/1.32 var(--serif); }
+.ab-field-lbl { color: #A8C7FF; font: 600 17px/1.35 var(--mono); letter-spacing: 1px; margin-bottom: 6px; }
+.ab-field-lbl.tip { color: var(--light); }
+.ab-field-val { font-size: 24px; line-height: 1.46; }
+.ab-field-val.sec { color: var(--secondary); }
+.ab-cards { display: grid; grid-template: repeat(2,minmax(0,1fr)) / 1fr 1fr; gap: 18px; }
+.asset-card { padding: 0 14px 14px; display: grid; grid-template-rows: auto minmax(0,1fr); }
+.asset-card.active {
+  background: linear-gradient(135deg,#F2BA541F,transparent 70%),var(--deck);
+  border-color: var(--gold); box-shadow: var(--focus);
+}
+.asset-card-head { display: flex; align-items: center; gap: 14px; padding: 12px 2px; min-height: 66px; }
+.asset-num {
+  flex: none; white-space: nowrap;
+  font: 600 19px/1 var(--mono); padding: 6px 9px; background: #A7BBDF1F; color: var(--secondary);
+  border-radius: 3px; letter-spacing: 1px;
+}
+.asset-name { font-size: 22px; letter-spacing: -.015em; line-height: 1.3; color: var(--secondary); }
+.active .asset-num { background: var(--foil); color: var(--night); }
+.active .asset-name { color: var(--light); font-weight: 650; }
+.asset-imgs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.asset-imgs.wide { grid-auto-flow: row; grid-auto-rows: 1fr; }
+.asset-img-box {
+  position: relative; background: #060E1D; border-radius: 4px;
+  box-shadow: 0 0 0 1px #C5D4E52A, inset 0 2px 8px #0008;
+}
+.asset-img-box img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.dim .asset-img-box img { filter: saturate(.82) brightness(.82); }
 
-.vignette {{
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, transparent 38%, rgba(4, 5, 8, 0.82) 100%);
-  pointer-events: none;
-}}
+/* Synchronized A/B monitors with edit notes. */
+.cmp-grid { grid-template-columns: 896px 1fr; gap: 32px; }
+.cmp-left { grid-template-rows: repeat(2,minmax(0,1fr)); gap: 20px; }
+.cmp-mon-wrap { display: grid; grid-template-rows: 53px minmax(0,1fr); padding: 0 9px 9px; }
+.cmp-mon-wrap.take-b { border-color: var(--brass); }
+.cmp-mon-bar, .cmp-mon-bar-left { display: flex; gap: 13px; align-items: center; }
+.cmp-mon-bar { justify-content: space-between; padding: 0 7px; }
+.status-chip {
+  flex: none; font: 600 16px/1 var(--mono); padding: 7px 11px;
+  border-left: 3px solid var(--red); color: #FFC4B8; background: #D8433924;
+}
+.take-b .status-chip { border-color: var(--gold); color: var(--light); background: #F2BA541F; }
+.cmp-mon-lbl { font-size: 19px; line-height: 1.25; }
+.cmp-tc { color: var(--secondary); font: 500 17px/1 var(--mono); flex: none; }
+.cmp-right { padding: 30px 38px; display: flex; flex-direction: column; gap: 18px; }
+.cmp-side-title, .au-right-title { font: 700 42px/1.34 var(--serif); text-wrap: balance; }
+.cmp-list { display: flex; flex-direction: column; flex: 1; justify-content: space-evenly; }
+.cmp-bullet { border-top: 1px solid var(--edge); padding: 21px 0 0 62px; position: relative; }
+.cmp-index {
+  position: absolute; top: 18px; left: 0; color: var(--gold); font: italic 600 33px/1.2 Georgia,serif;
+}
+.cmp-bullet-head { font: 650 28px/1.4 var(--sans); color: var(--light); }
+.cmp-bullet-body { color: #D7E1F1; line-height: 1.52; margin-top: 10px; font-size: 26px; }
 
-/* Refined minimal editorial topbar */
-.topbar {{
-  position: relative;
-  z-index: 10;
-  height: 66px;
-  padding: 0 44px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: linear-gradient(180deg, rgba(7, 8, 11, 0.88) 0%, rgba(7, 8, 11, 0.25) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
-}}
-.topbar-progress {{
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 2px;
-  background: linear-gradient(90deg, rgba(223, 177, 100, 0.35) 0%, #F3D192 100%);
-  box-shadow: 0 0 14px rgba(223, 177, 100, 0.55);
-}}
-.topbar-left {{
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}}
-.ep-tag {{
-  font-family: var(--font-mono);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--gold);
-}}
-.top-divider {{
-  width: 1px;
-  height: 18px;
-  background: rgba(255, 255, 255, 0.16);
-}}
-.chapter-title {{
-  font-family: var(--font-serif);
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--text-pri);
-}}
-.topbar-right {{
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}}
-.timecode {{
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 18px;
-  color: var(--text-sec);
-  letter-spacing: 0.06em;
-}}
-.brand-pill {{
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 15px 4px 6px;
-  border-radius: 999px;
-  background: rgba(18, 20, 26, 0.72);
-  border: 1px solid rgba(223, 177, 100, 0.28);
-  backdrop-filter: blur(12px);
-}}
-.brand-pill img {{
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  object-fit: cover;
-}}
-.brand-pill span {{
-  font-size: 18px;
-  font-weight: 500;
-  color: var(--text-pri);
-  letter-spacing: 0.04em;
-}}
+/* Monitoring desk. Waveforms reserve the actual pixel area repainted by the mixer. */
+.au-grid { grid-template-columns: 928px 1fr; gap: 36px; }
+.au-left { grid-template-rows: 522px minmax(0,1fr); }
+.wave-panel { display: grid; grid-template-rows: 1fr 1fr; padding: 6px 20px; }
+.wave-track { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 8px; }
+.wave-track + .wave-track { border-top: 1px solid var(--edge); }
+.wave-title { font-size: 21px; color: var(--dim); }
+.wave-bars { height: 76px; display: flex; align-items: center; gap: 5px; background: #09162B; }
+.wbar { flex: 1; background: #536886; border-radius: 2px; }
+.active-blue { --signal: var(--blue); }
+.active-gold { --signal: var(--gold); }
+:is(.active-blue,.active-gold) .wave-title { color: var(--signal); }
+:is(.active-blue,.active-gold) .wbar { background: var(--signal); opacity: .42; }
+:is(.active-blue,.active-gold) .wbar.passed { opacity: 1; }
+.au-right { padding: 18px 0 0; gap: 26px; }
+.au-right-title { margin-bottom: 10px; }
+.au-right .acc-collapsed { padding: 28px; border: 1px solid var(--edge); }
+.au-right .acc-tag { font-size: 26px; }
+.au-right .acc-expanded { padding: 36px; gap: 32px; flex: 1 1 auto; }
+.au-right .acc-exp-tag { font-size: 28px; }
+.au-right .prompt-body { font-size: 34px; line-height: 1.68; margin: 0; }
+.audio-scale {
+  margin-top: auto; height: 20px; flex: none; opacity: .45;
+  background: repeating-linear-gradient(90deg,var(--light) 0 2px,transparent 2px 80px),
+              repeating-linear-gradient(90deg,var(--light) 0 1px,transparent 1px 8px) bottom/100% 8px no-repeat;
+}
 
-/* Refined cinema subtitle (40px crisp, generous breathing room) */
-.subtitle-wrap {{
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 108px;
-  z-index: 20;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 24px;
-  background: linear-gradient(180deg, rgba(7, 8, 11, 0) 0%, rgba(7, 8, 11, 0.84) 64%, rgba(7, 8, 11, 0.96) 100%);
-  pointer-events: none;
-}}
-.subtitle-text {{
-  font-size: 40px;
-  font-weight: 500;
-  color: #FAF7F0;
-  letter-spacing: 0.035em;
-  line-height: 1.25;
-  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.94), 0 1px 3px rgba(0, 0, 0, 0.96);
-  max-width: 1740px;
-  text-align: center;
-}}
+/* Director's pull sheet. A broad film leader crosses the negative space. */
+.tk-wrap, .to-wrap { height: 100%; margin: auto; width: 1660px; display: flex; flex-direction: column; }
+.tk-head { position: relative; padding: 10px 0 26px; }
+.tk-head .stamp { width: 520px; }
+.tk-head h1 { font: 700 52px/1.3 var(--serif); margin: 15px 0 7px; }
+.tk-head p, .to-sub { color: var(--secondary); font-size: 25px; }
+.leader { position: absolute; top: -12px; right: 0; width: 450px; height: 204px; z-index: -1; }
+.tk-list { flex: 1; display: grid; grid-auto-rows: minmax(0,1fr); border-bottom: 1px solid var(--edge); }
+.tk-row {
+  position: relative; display: flex; align-items: center; gap: 42px; padding: 0 36px;
+  border-top: 1px solid #ABBED445;
+}
+.tk-num {
+  flex: none; width: 104px; color: var(--dim); font: italic 500 65px/1 Georgia,serif;
+  font-variant-numeric: lining-nums tabular-nums; text-align: center;
+}
+.tk-text { border-left: 1px solid var(--edge); padding-left: 38px; }
+.tk-text h2 { font-size: 33px; line-height: 1.31; font-weight: 600; }
+.tk-text p { font-size: 26px; line-height: 1.42; margin-top: 8px; color: var(--secondary); }
+.tk-row.active {
+  border: 1px solid var(--gold); border-radius: 6px; box-shadow: var(--focus);
+  background: linear-gradient(110deg,#322B24,#15253E 47%,#11213E);
+}
+.tk-row.active::after {
+  content: ""; width: 16px; height: 100%; position: absolute; right: 15px;
+  background: var(--perfs) repeat-y center; opacity: .24;
+}
+.tk-row.active .tk-num { color: var(--gold); }
+.tk-row.active h2 { color: var(--light); }
+.tk-row.active .tk-text { border-color: var(--brass); }
+.tk-row.active p { color: var(--paper); }
+.tk-list:has(:nth-child(5)) h2 { font-size: 29px; }
+.tk-list:has(:nth-child(5)) p { font-size: 23px; }
 
-/* Main content safe area */
-.main {{
-  position: relative;
-  z-index: 5;
-  width: 1920px;
-  height: 912px;
-  padding: 26px 44px 14px 44px;
-}}
-
-/* Studio glass surface with Leica-style subtle top specular hairline */
-.glass-panel {{
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), inset 0 1px 0 var(--specular);
-  backdrop-filter: blur(22px);
-}}
-
-/* Cinema viewfinder monitor */
-.monitor-card {{
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #040507;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
-}}
-.monitor-card img {{
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}}
-/* Delicate camera corner reticles */
-.reticle {{
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
-  border-color: rgba(255, 255, 255, 0.28);
-  border-style: solid;
-  border-width: 0;
-}}
-.reticle.tl {{ top: 10px; left: 10px; border-top-width: 1.5px; border-left-width: 1.5px; }}
-.reticle.tr {{ top: 10px; right: 10px; border-top-width: 1.5px; border-right-width: 1.5px; }}
-.reticle.bl {{ bottom: 10px; left: 10px; border-bottom-width: 1.5px; border-left-width: 1.5px; }}
-.reticle.br {{ bottom: 10px; right: 10px; border-bottom-width: 1.5px; border-right-width: 1.5px; }}
-
-.shot-badge {{
-  position: absolute;
-  top: 16px;
-  left: 18px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  color: var(--gold-bright);
-  background: rgba(10, 12, 16, 0.72);
-  border: 1px solid rgba(223, 177, 100, 0.42);
-  backdrop-filter: blur(10px);
-  padding: 5px 14px;
-  border-radius: 999px;
-}}
-.shot-badge-dot {{
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--gold);
-  box-shadow: 0 0 8px var(--gold);
-}}
-
-/* ================= 1. SPLIT PROMPT (36:64 Editorial Prompt Cinema) ================= */
-.sp-grid {{
-  display: grid;
-  grid-template-columns: 656px 1fr;
-  gap: 32px;
-  height: 100%;
-  min-height: 0;
-}}
-.sp-left {{
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  height: 100%;
-  min-height: 0;
-}}
-.sp-monitor {{
-  width: 656px;
-  height: 304px;
-  flex-shrink: 0;
-}}
-.param-strip {{
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border-radius: 12px;
-  background: rgba(16, 18, 23, 0.75);
-  border: 1px solid var(--hairline);
-}}
-.param-label {{
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--cyan);
-  background: var(--cyan-soft);
-  padding: 4px 10px;
-  border-radius: 5px;
-  white-space: nowrap;
-}}
-.param-val {{
-  font-family: var(--font-mono);
-  font-size: 17px;
-  color: var(--text-sec);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}}
-
-.director-note {{
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  border-radius: 16px;
-  padding: 28px 32px 24px 34px;
-  background: linear-gradient(155deg, rgba(28, 26, 23, 0.86) 0%, rgba(15, 17, 22, 0.88) 100%);
-  border: 1px solid rgba(223, 177, 100, 0.22);
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(243, 209, 146, 0.16);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  overflow: hidden;
-}}
-.director-note::before {{
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 24px;
-  bottom: 24px;
-  width: 3px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, transparent 0%, var(--gold) 22%, var(--gold) 78%, transparent 100%);
-}}
-.dn-kicker {{
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--gold);
-  margin-bottom: 14px;
-  text-transform: uppercase;
-}}
-.dn-headline {{
-  font-family: var(--font-serif);
-  font-size: 33px;
-  font-weight: 700;
-  line-height: 1.38;
-  color: var(--text-pri);
-  margin-bottom: 16px;
-  letter-spacing: 0.015em;
-}}
-.dn-body {{
-  font-size: 25px;
-  font-weight: 400;
-  line-height: 1.62;
-  color: #CBCFD9;
-}}
-.dn-refs {{
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}}
-.dn-refs-lbl {{
-  font-family: var(--font-mono);
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  color: var(--text-dim);
-  margin-right: 4px;
-}}
-.mini-ref {{
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 11px 4px 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}}
-.mini-ref img {{
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  object-fit: cover;
-}}
-.mini-ref span {{
-  font-size: 16px;
-  color: var(--text-sec);
-}}
-
-/* Right giant editorial prompt panel */
-.sp-right {{
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  border-radius: 18px;
-  overflow: hidden;
-}}
-.sp-right-head {{
-  padding: 20px 34px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(255, 255, 255, 0.02);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}}
-.sp-right-title {{
-  font-family: var(--font-serif);
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text-pri);
-}}
-.sp-right-meta {{
-  font-family: var(--font-mono);
-  font-size: 15px;
-  letter-spacing: 0.12em;
-  color: var(--gold);
-  opacity: 0.9;
-}}
-.accordion-list {{
-  flex: 1;
-  min-height: 0;
-  padding: 22px 30px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}}
-.acc-collapsed {{
-  height: 54px;
-  padding: 0 22px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.015);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  color: var(--text-dim);
-}}
-.acc-collapsed .acc-tag {{
-  font-size: 21px;
-  font-weight: 400;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}}
-.acc-collapsed .acc-status {{
-  font-family: var(--font-mono);
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.24);
-  white-space: nowrap;
-  flex-shrink: 0;
-}}
-.acc-expanded {{
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  padding: 32px 38px;
-  border-radius: 16px;
-  background: linear-gradient(165deg, rgba(28, 31, 41, 0.92) 0%, rgba(17, 19, 26, 0.94) 100%);
-  border: 1px solid rgba(223, 177, 100, 0.28);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(243, 209, 146, 0.18);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  overflow: hidden;
-}}
-.acc-expanded::before {{
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 28px;
-  bottom: 28px;
-  width: 3px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, transparent 0%, var(--gold) 20%, var(--gold) 80%, transparent 100%);
-}}
-.acc-exp-header {{
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}}
-.acc-exp-tag {{
-  font-family: var(--font-serif);
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--gold-bright);
-  letter-spacing: 0.02em;
-}}
-.acc-exp-pill {{
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--gold);
-  background: rgba(223, 177, 100, 0.12);
-  border: 1px solid rgba(223, 177, 100, 0.35);
-  padding: 4px 12px;
-  border-radius: 999px;
-}}
-.prompt-body {{
-  font-size: 32px;
-  line-height: 1.66;
-  color: #F4F1EA;
-  font-weight: 400;
-  overflow-wrap: break-word;
-  word-break: normal;
-}}
-.prompt-body.dense {{
-  font-size: 29px;
-  line-height: 1.58;
-}}
-.p-line {{ margin-bottom: 14px; }}
-.p-spacer {{ height: 10px; }}
-.p-subhead {{
-  font-family: var(--font-serif);
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--cyan);
-  margin: 12px 0 8px 0;
-}}
-.node-chip {{
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 25px;
-  font-weight: 500;
-  color: #A9DDF2;
-  background: rgba(114, 184, 212, 0.12);
-  border: 1px solid rgba(114, 184, 212, 0.30);
-  padding: 1px 12px 2px 10px;
-  border-radius: 7px;
-  margin: 0 4px 4px 0;
-}}
-.node-dot {{
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--cyan);
-}}
-mark.hl-gold {{
-  background: linear-gradient(180deg, rgba(223, 177, 100, 0.14) 0%, rgba(223, 177, 100, 0.26) 100%);
-  color: #FCE2B0;
-  padding: 2px 10px;
-  border-radius: 6px;
-  font-weight: 600;
-  border-bottom: 1.5px solid rgba(243, 209, 146, 0.72);
-}}
-mark.hl-rose {{
-  background: rgba(217, 114, 127, 0.20);
-  color: #F8C9CF;
-  padding: 2px 10px;
-  border-radius: 6px;
-  font-weight: 600;
-  border-bottom: 1.5px solid rgba(217, 114, 127, 0.72);
-}}
-.hl-quote {{
-  color: #F3D192;
-  font-weight: 500;
-}}
-.shot-line {{
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 16px 22px;
-  margin-bottom: 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-left: 3px solid var(--cyan);
-}}
-.shot-tc {{
-  font-family: var(--font-mono);
-  font-size: 21px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: var(--cyan);
-}}
-.shot-desc {{
-  font-size: 30px;
-  line-height: 1.5;
-  color: var(--text-pri);
-}}
-.num-line {{
-  display: flex;
-  gap: 14px;
-  margin-bottom: 12px;
-  align-items: flex-start;
-}}
-.num-idx {{
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--gold);
-  min-width: 38px;
-}}
-
-/* ================= 2. ASSET BOARD ================= */
-.ab-grid {{
-  display: grid;
-  grid-template-columns: 700px 1fr;
-  gap: 30px;
-  height: 100%;
-  min-height: 0;
-}}
-.ab-left {{
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-height: 0;
-}}
-.ab-monitor {{
-  width: 700px;
-  height: 310px;
-  flex-shrink: 0;
-}}
-.ab-detail {{
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  border-radius: 16px;
-  padding: 34px 36px;
-  background: linear-gradient(160deg, rgba(26, 28, 35, 0.88) 0%, rgba(14, 16, 21, 0.90) 100%);
-  border: 1px solid rgba(223, 177, 100, 0.24);
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(243, 209, 146, 0.18);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 24px;
-}}
-.ab-detail::before {{
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 36px;
-  width: 96px;
-  height: 2.5px;
-  background: linear-gradient(90deg, var(--gold) 0%, transparent 100%);
-}}
-.ab-detail-title {{
-  font-family: var(--font-serif);
-  font-size: 34px;
-  font-weight: 700;
-  line-height: 1.32;
-  color: var(--text-pri);
-}}
-.ab-field-lbl {{
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--cyan);
-  margin-bottom: 10px;
-}}
-.ab-field-lbl.tip {{ color: var(--gold); }}
-.ab-field-val {{
-  font-size: 28px;
-  line-height: 1.54;
-  color: #ECE9E2;
-  overflow-wrap: break-word;
-  word-break: normal;
-}}
-.ab-field-val.sec {{
-  font-size: 25px;
-  color: var(--text-sec);
-}}
-.ab-cards {{
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  height: 100%;
-  min-height: 0;
-}}
-.asset-card {{
-  min-height: 0;
-  border-radius: 16px;
-  padding: 18px 20px;
-  background: rgba(16, 18, 24, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.055);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow: hidden;
-}}
-.asset-card.active {{
-  background: linear-gradient(165deg, rgba(30, 33, 43, 0.92) 0%, rgba(18, 20, 27, 0.94) 100%);
-  border: 1.5px solid rgba(223, 177, 100, 0.68);
-  box-shadow: 0 0 42px rgba(223, 177, 100, 0.12), 0 20px 44px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(243, 209, 146, 0.22);
-}}
-.asset-card.dim {{ opacity: 0.42; filter: saturate(0.55); }}
-.asset-card-head {{
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}}
-.asset-num {{
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--gold);
-}}
-.asset-name {{
-  font-family: var(--font-serif);
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text-pri);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}}
-.asset-imgs {{
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  min-height: 0;
-}}
-.asset-imgs.single {{ grid-template-columns: 1fr; }}
-.asset-img-box {{
-  border-radius: 10px;
-  overflow: hidden;
-  background: #050609;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}}
-.asset-img-box img {{
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}}
-
-/* ================= 3. AB COMPARE ================= */
-.cmp-grid {{
-  display: grid;
-  grid-template-columns: 970px 1fr;
-  gap: 30px;
-  height: 100%;
-  min-height: 0;
-}}
-.cmp-left {{
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  height: 100%;
-  min-height: 0;
-}}
-.cmp-mon-wrap {{
-  flex: 1;
-  min-height: 0;
-  border-radius: 16px;
-  overflow: hidden;
-  background: #06070A;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
-}}
-.cmp-mon-wrap.rose {{ border-color: rgba(217, 114, 127, 0.36); }}
-.cmp-mon-wrap.emerald {{ border-color: rgba(103, 192, 156, 0.40); }}
-.cmp-mon-bar {{
-  height: 48px;
-  padding: 0 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(20, 22, 29, 0.94);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}}
-.cmp-mon-bar-left {{
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}}
-.status-chip {{
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 4px 11px;
-  border-radius: 5px;
-  white-space: nowrap;
-}}
-.status-chip.rose {{ background: var(--rose-soft); color: var(--rose); border: 1px solid rgba(217, 114, 127, 0.32); }}
-.status-chip.emerald {{ background: var(--emerald-soft); color: var(--emerald); border: 1px solid rgba(103, 192, 156, 0.32); }}
-.cmp-mon-lbl {{
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--text-pri);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}}
-.cmp-tc {{
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--gold);
-}}
-.cmp-mon-img {{
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  position: relative;
-}}
-.cmp-mon-img img {{
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}}
-.cmp-right {{
-  border-radius: 18px;
-  padding: 32px 36px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 28px;
-}}
-.cmp-side-title {{
-  font-family: var(--font-serif);
-  font-size: 36px;
-  font-weight: 700;
-  color: var(--gold-bright);
-  padding-bottom: 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}}
-.cmp-bullet {{
-  position: relative;
-  padding-left: 22px;
-}}
-.cmp-bullet::before {{
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2.5px;
-  background: linear-gradient(180deg, var(--cyan) 0%, rgba(114, 184, 212, 0.2) 100%);
-}}
-.cmp-bullet-head {{
-  font-family: var(--font-mono);
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--cyan);
-  margin-bottom: 8px;
-}}
-.cmp-bullet-body {{
-  font-size: 26px;
-  line-height: 1.54;
-  color: #EAE7DF;
-}}
-
-/* ================= 4. AUDIO LAB ================= */
-.au-grid {{
-  display: grid;
-  grid-template-columns: 1050px 1fr;
-  gap: 30px;
-  height: 100%;
-  min-height: 0;
-}}
-.au-left {{
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-height: 0;
-}}
-.au-monitor {{
-  width: 1050px;
-  height: 448px;
-  flex-shrink: 0;
-}}
-.on-air-pill {{
-  position: absolute;
-  top: 18px;
-  left: 20px;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--cyan);
-  background: rgba(9, 12, 17, 0.78);
-  border: 1px solid rgba(114, 184, 212, 0.55);
-  backdrop-filter: blur(12px);
-  padding: 7px 18px;
-  border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-}}
-.on-air-pill.gold {{ color: var(--gold-bright); border-color: rgba(223, 177, 100, 0.55); }}
-.on-air-dot {{
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--cyan);
-  box-shadow: 0 0 10px var(--cyan);
-}}
-.on-air-pill.gold .on-air-dot {{ background: var(--gold); box-shadow: 0 0 10px var(--gold); }}
-
-.wave-panel {{
-  flex: 1;
-  min-height: 0;
-  border-radius: 18px;
-  padding: 18px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}}
-.wave-track {{
-  flex: 1;
-  min-height: 0;
-  border-radius: 14px;
-  padding: 14px 22px;
-  background: rgba(10, 12, 16, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.045);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}}
-.wave-track.active-cyan {{
-  background: linear-gradient(180deg, rgba(19, 28, 36, 0.85) 0%, rgba(12, 16, 22, 0.90) 100%);
-  border: 1px solid rgba(114, 184, 212, 0.48);
-  box-shadow: inset 0 1px 0 rgba(114, 184, 212, 0.22);
-}}
-.wave-track.active-gold {{
-  background: linear-gradient(180deg, rgba(33, 27, 19, 0.85) 0%, rgba(16, 15, 14, 0.90) 100%);
-  border: 1px solid rgba(223, 177, 100, 0.48);
-  box-shadow: inset 0 1px 0 rgba(243, 209, 146, 0.22);
-}}
-.wave-title {{
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--text-dim);
-}}
-.wave-track.active-cyan .wave-title {{ color: var(--cyan); }}
-.wave-track.active-gold .wave-title {{ color: var(--gold-bright); }}
-.wave-bars {{
-  height: 88px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}}
-.wbar {{
-  flex: 1;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.12);
-}}
-.active-cyan .wbar {{ background: rgba(114, 184, 212, 0.34); }}
-.active-cyan .wbar.passed {{ background: var(--cyan); box-shadow: 0 0 10px rgba(114, 184, 212, 0.55); }}
-.active-gold .wbar {{ background: rgba(223, 177, 100, 0.34); }}
-.active-gold .wbar.passed {{ background: var(--gold); box-shadow: 0 0 10px rgba(223, 177, 100, 0.55); }}
-
-.au-right {{
-  border-radius: 18px;
-  padding: 26px 30px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-}}
-.au-right-title {{
-  font-family: var(--font-serif);
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--gold-bright);
-  padding-bottom: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}}
-
-/* ================= 5. TAKEAWAY CARD ================= */
-.tk-wrap {{
-  height: 100%;
-  padding: 8px 48px 10px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}}
-.tk-head {{
-  position: relative;
-  padding-bottom: 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}}
-.tk-head::after {{
-  content: "";
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 180px;
-  height: 2px;
-  background: linear-gradient(90deg, var(--gold) 0%, transparent 100%);
-}}
-.tk-head h1 {{
-  font-family: var(--font-serif);
-  font-size: 48px;
-  font-weight: 700;
-  color: var(--text-pri);
-  letter-spacing: 0.025em;
-}}
-.tk-head p {{
-  font-size: 23px;
-  color: var(--text-sec);
-  margin-top: 8px;
-  letter-spacing: 0.03em;
-}}
-.tk-list {{
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-}}
-.tk-row {{
-  position: relative;
-  flex: 1;
-  border-radius: 14px;
-  padding: 0 34px;
-  background: rgba(18, 20, 26, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.045);
-  display: flex;
-  align-items: center;
-  gap: 32px;
-}}
-.tk-row.active {{
-  background: linear-gradient(95deg, rgba(38, 32, 22, 0.90) 0%, rgba(20, 22, 30, 0.88) 100%);
-  border: 1px solid rgba(223, 177, 100, 0.45);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(243, 209, 146, 0.20);
-}}
-.tk-row.active::before {{
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 18px;
-  bottom: 18px;
-  width: 3px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, transparent 0%, var(--gold) 25%, var(--gold) 75%, transparent 100%);
-}}
-.tk-num {{
-  font-family: var(--font-mono);
-  font-size: 42px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.18);
-  min-width: 68px;
-}}
-.tk-row.active .tk-num {{ color: var(--gold-bright); }}
-.tk-text h2 {{
-  font-family: var(--font-serif);
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--text-pri);
-  margin-bottom: 6px;
-  letter-spacing: 0.015em;
-}}
-.tk-text p {{
-  font-size: 24px;
-  color: var(--text-sec);
-}}
-.tk-row.active .tk-text p {{ color: #E5E0D5; }}
-/* ================= 6. TITLE OVERVIEW ================= */
-.to-wrap {{
-  height: 100%;
-  padding: 26px 64px 16px 64px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}}
-.to-kicker {{
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--gold);
-  background: rgba(223, 177, 100, 0.12);
-  border: 1px solid rgba(223, 177, 100, 0.35);
-  padding: 6px 18px;
-  border-radius: 999px;
-  width: fit-content;
-  margin-bottom: 22px;
-}}
-.to-h1 {{
-  font-family: var(--font-serif);
-  font-size: 74px;
-  font-weight: 700;
-  letter-spacing: 0.025em;
-  color: var(--text-pri);
-  line-height: 1.15;
-  margin-bottom: 18px;
-}}
-.to-sub {{
-  font-size: 29px;
-  color: var(--text-sec);
-  letter-spacing: 0.02em;
-  padding-bottom: 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  position: relative;
-}}
-.to-sub::after {{
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  width: 240px;
-  height: 2px;
-  background: linear-gradient(90deg, var(--gold) 0%, transparent 100%);
-}}
-.to-metrics {{
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 26px;
-  margin: 24px 0;
-}}
-.to-mcard {{
-  position: relative;
-  border-radius: 16px;
-  padding: 28px 30px;
-  background: rgba(18, 20, 26, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-}}
-.to-mcard::before {{
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 30px;
-  width: 56px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--m-acc, var(--gold));
-}}
-.to-mval {{
-  font-family: var(--font-mono);
-  font-size: 62px;
-  font-weight: 700;
-  color: var(--m-acc, var(--gold));
-  line-height: 1.1;
-  margin-bottom: 12px;
-}}
-.to-mlbl {{
-  font-size: 23px;
-  color: var(--text-sec);
-}}
-.to-banners {{
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}}
-.to-banner {{
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 18px 24px;
-  border-radius: 14px;
-  background: rgba(18, 21, 28, 0.80);
-  border: 1px solid rgba(114, 184, 212, 0.28);
-}}
-.to-banner.warn {{
-  border-color: rgba(223, 177, 100, 0.28);
-  background: rgba(20, 19, 17, 0.82);
-}}
-.to-btag {{
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--cyan);
-  background: var(--cyan-soft);
-  padding: 5px 14px;
-  border-radius: 999px;
-  white-space: nowrap;
-}}
-.to-banner.warn .to-btag {{
-  color: var(--gold);
-  background: var(--gold-soft);
-}}
-.to-btxt {{
-  font-size: 22px;
-  line-height: 1.48;
-  color: #E2E0DA;
-}}
-
-/* ================= 7. CINEMA WATCH TOP OVERLAY ================= */
-.cw-overlay {{
-  width: 1920px;
-  height: 92px;
-  padding: 0 36px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: linear-gradient(180deg, rgba(7, 8, 11, 0.96) 0%, rgba(7, 8, 11, 0.86) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  position: relative;
-}}
-.cw-left {{
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-  flex: 1;
-  margin-right: 24px;
-}}
-.cw-chip {{
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--gold-bright);
-  background: rgba(223, 177, 100, 0.14);
-  border: 1px solid rgba(223, 177, 100, 0.42);
-  padding: 6px 16px;
-  border-radius: 999px;
-  white-space: nowrap;
-}}
-.cw-q {{
-  font-size: 23px;
-  font-weight: 500;
-  color: var(--text-pri);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}}
+/* Independent RGBA plates. Keep moving elements clear of the 30/40px slide-in. */
+.ki-scrim {
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg,#040B1BF5 0%,#061127C7 34%,#08162C78 58%,#060D1C0A 82%),
+              linear-gradient(180deg,#03091AD9,transparent 26%,transparent 48%,#060D1CCD 78%,#050A17 90%);
+}
+.ki-frame { position: absolute; inset: auto 26px calc(var(--safe) + 8px); height: 56px; }
+.ki-frame .reticle { width: 30px; height: 30px; border-color: var(--gold); }
+.ki-top { position: absolute; top: 19px; left: 64px; right: 44px; gap: 20px; }
+.ki-top .brand-plate { margin-left: auto; }
+.ki-live-slot { width: 830px; height: 34px; }
+.ki-disc {
+  position: absolute; left: 71px; right: 71px; bottom: calc(var(--safe) + 21px);
+  color: #CCD4E4; font-size: 18px; letter-spacing: .035em; text-shadow: 0 2px 8px black;
+}
+.kh-wrap {
+  position: absolute; top: 162px; left: 92px; bottom: 222px; width: 1130px;
+  display: flex; flex-direction: column; gap: 23px; justify-content: center;
+  text-shadow: 0 3px 12px #000B;
+}
+.kh-kicker, .to-kicker, .ks-kicker {
+  display: flex; gap: 18px; align-items: center; color: var(--light);
+  font: 600 18px/1.3 var(--mono); letter-spacing: 2px;
+}
+.workshop { font: 700 27px/1.32 var(--serif); letter-spacing: .15em; }
+.kh-h1, .ks-title, .to-h1 {
+  font: 800 104px/1.36 var(--serif); color: var(--paper); letter-spacing: .03em; text-wrap: balance;
+  text-shadow: 0 3px 0 #8156264A,0 5px 24px #000B;
+}
+.bookend { color: var(--gold); font-size: .86em; font-feature-settings: "halt"; }
+.kh-gold-tag { font-size: 34px; font-weight: 650; color: var(--light); letter-spacing: .07em; }
+.gold-rule { height: 3px; flex: none; width: 78%; background: linear-gradient(90deg,var(--gold),#FFE1A18F 67%,transparent); }
+.kh-sub {
+  color: var(--paper); max-width: 930px; text-wrap: balance; font-size: 30px; line-height: 1.5;
+  text-shadow: 0 2px 4px #000, 0 3px 12px #000;
+}
+.kh-chips { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 9px; }
+.kh-chip {
+  font-size: 20px; padding: 11px 17px; color: var(--paper);
+  border-left: 3px solid var(--gold); background: linear-gradient(120deg,#152949E6,#0A1528CE);
+  box-shadow: var(--lift);
+}
+.ks-header {
+  position: absolute; top: 148px; left: 80px; width: 1140px;
+  display: grid; gap: 16px; text-shadow: 0 3px 12px #000C;
+}
+.ks-title { font-size: 66px; }
+.ks-header .gold-rule { width: 54%; }
+.ks-deck, .to-metrics { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 20px; }
+.ks-deck { position: absolute; left: 68px; right: 68px; bottom: 213px; }
+.ks-card {
+  position: relative; padding: 24px 25px 28px; border-radius: 9px; border: 1px solid #C9D9EE4A;
+  background: linear-gradient(145deg,#1A3350D9,#08132BF5 75%),var(--grain);
+  box-shadow: inset 0 1px 0 #FAF3E33D,0 16px 36px #02091570;
+}
+.ks-card.active {
+  background: linear-gradient(127deg,#3C3022F5,#0D1C32EE 89%),var(--grain);
+  border-color: var(--gold); transform: translateY(-12px); box-shadow: var(--focus);
+}
+.ks-card::before {
+  content: ""; position: absolute; left: 24px; top: -2px; height: 4px; width: 62px;
+  background: var(--accent,var(--blue));
+}
+.ks-card.active::before { width: 120px; background: var(--foil); }
+.ks-head-row { display: flex; align-items: center; gap: 15px; }
+.ks-idx { color: var(--light); font: 600 17px/1 var(--mono); }
+.ks-lbl { font-size: 23px; color: #E4EBF5; }
+.ks-val { font: 700 42px/1.28 var(--mono); letter-spacing: -.03em; margin: 19px 0 13px; }
+.active .ks-val { color: var(--light); }
+.ks-note { font-size: 21px; line-height: 1.48; color: #D6E1F1; text-wrap: balance; }
+.phrase { display: inline-block; max-width: 100%; vertical-align: top; }
+.to-wrap { justify-content: space-evenly; gap: 20px; }
+.to-h1 { font-size: 78px; margin: 18px 0; }
+.to-banner { display: flex; align-items: center; gap: 22px; padding: 16px 0; border-top: 1px solid var(--edge); }
+.to-btag { flex: none; color: var(--light); font-size: 21px; }
+.to-btxt { font-size: 22px; color: var(--secondary); }
 """
 
 
@@ -1337,6 +542,57 @@ def _reticles_html() -> str:
         '<div class="reticle tl"></div><div class="reticle tr"></div>'
         '<div class="reticle bl"></div><div class="reticle br"></div>'
     )
+
+
+def _brand_html(spec: dict) -> str:
+    badge = spec.get("brandBadge") or {}
+    logo = _file_data_uri(badge.get("logoPath") or DEFAULT_BRAND_LOGO)
+    image = f'<img src="{logo}" alt="">' if logo else ""
+    name = _esc(badge.get("text") or DEFAULT_BRAND_TEXT)
+    return f'<div class="brand-plate">{image}<span>{name}</span><i class="slashes"></i></div>'
+
+
+def _slate(spec: dict, chapter: str) -> tuple[str, str]:
+    # Use the actual chapter number. The episode code identifies the reel.
+    code = _esc(spec.get("episodeCode") or "FILM STUDY")
+    match = re.match(r"^(\d+)\s*[·｜|]\s*(.+)$", chapter)
+    if match:
+        number, chapter = match.groups()
+        ticket = f'<span class="scene">SCENE {number.zfill(2)}</span><span class="ep">{code}</span>'
+    else:
+        ticket = f'<span class="scene">{code}</span>'
+    return f'<div class="slate">{ticket}</div>', _esc(chapter)
+
+
+def _stamp(label: str = "兜导批注", caption: str = "DIRECTOR'S NOTE") -> str:
+    return (f'<div class="stamp">{PROJECTOR}<span class="paper-tag">{label}</span>'
+            f'<span class="imprint">{caption}</span></div>')
+
+
+def _progress(cur_s: float, total_s: float) -> str:
+    pct = min(100.0, max(0.0, 100 * cur_s / max(1e-3, total_s)))
+    return f'<div class="topbar-progress" style="width:{pct:.2f}%"></div>'
+
+
+# Fit the actual rendered lines, including mixed scripts and node chips. Do not
+# discard copy or change video-slot geometry when a cue contains a long prompt.
+FIT_SCRIPT = """<script>
+for (const el of document.querySelectorAll('[data-fit]')) {
+  const container = el.closest('[data-box]');
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  while (size > Number(el.dataset.fit) &&
+         (container.scrollHeight > container.clientHeight + 1 ||
+          container.scrollWidth > container.clientWidth + 1)) {
+    el.style.fontSize = --size + 'px';
+  }
+}
+</script>"""
+
+
+def _document(body: str, css: str = "") -> str:
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>{BASE_CSS}{css}</style></head>
+<body>{body}{FIT_SCRIPT}</body></html>"""
 
 
 def _shell_html(
@@ -1348,44 +604,29 @@ def _shell_html(
     subtitle: str = "",
     ambient_path: str | None = None,
 ) -> str:
-    bb = spec.get("brandBadge") or {}
-    brand_text = bb.get("text") or DEFAULT_BRAND_TEXT
-    logo_uri = _file_data_uri(bb.get("logoPath") or DEFAULT_BRAND_LOGO)
+    slate, title = _slate(spec, chapter)
     amb_uri = _file_data_uri(ambient_path)
-    pct = min(100.0, max(0.0, (cur_s / max(1e-3, total_s)) * 100.0))
-    tc = f"{int(cur_s // 60):02d}:{int(cur_s % 60):02d} / {int(total_s // 60):02d}:{int(total_s % 60):02d}"
-    amb_div = f'<div class="ambient-bg" style="background-image:url(\'{amb_uri}\')"></div>' if amb_uri else ""
-    logo_img = f'<img src="{logo_uri}" alt="">' if logo_uri else ""
+    amb_div = f'<div class="ambient-bg" style="background-image:url({amb_uri})"></div>' if amb_uri else ""
     sub_div = f'<div class="subtitle-wrap"><div class="subtitle-text">{_esc(subtitle)}</div></div>' if subtitle else ""
-
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<style>{BASE_CSS}</style>
-</head>
-<body>
+    now = f"{int(cur_s // 60):02d}:{int(cur_s % 60):02d}"
+    end = f"{int(total_s // 60):02d}:{int(total_s % 60):02d}"
+    return _document(f"""
 <div class="stage">
   {amb_div}
-  <div class="vignette"></div>
+  <div class="blueprint"></div>
   <div class="film-grain"></div>
-  <header class="topbar">
-    <div class="topbar-progress" style="width:{pct:.2f}%"></div>
-    <div class="topbar-left">
-      <span class="ep-tag">{_esc(spec.get('episodeCode', 'EP01'))}</span>
-      <span class="top-divider"></span>
-      <span class="chapter-title">{_esc(chapter)}</span>
-    </div>
+  <header class="topbar" data-box>
+    {_progress(cur_s, total_s)}
+    {slate}
+    <span class="chapter-title" data-fit="22">{title}</span>
     <div class="topbar-right">
-      <span class="timecode">{tc}</span>
-      <div class="brand-pill">{logo_img}<span>{_esc(brand_text)}</span></div>
+      <span class="timecode"><b>{now}</b> / {end}</span>
+      {_brand_html(spec)}
     </div>
   </header>
   <main class="main">{body_html}</main>
   {sub_div}
-</div>
-</body>
-</html>"""
+</div>""")
 
 
 def build_split_prompt_html(
@@ -1416,11 +657,11 @@ def build_split_prompt_html(
         uri = _file_data_uri(p)
         if uri:
             ref_chips.append(f'<div class="mini-ref"><img src="{uri}"><span>{_esc(t.get("tag", ""))}</span></div>')
-    refs_html = f'<div class="dn-refs"><span class="dn-refs-lbl">ASSETS</span>{"".join(ref_chips)}</div>' if ref_chips else ""
+    refs_html = f'<div class="dn-refs">{"".join(ref_chips)}</div>' if ref_chips else ""
 
     if not director_note:
-        nar = (cue.get("narration") or "").strip()
-        director_note = nar[:92] + ("…" if len(nar) > 92 else "")
+        director_note = cue.get("directorNote") or (cue.get("narration") or "").strip()
+    director_headline = director_headline or cue.get("directorHeadline")
     if not director_headline:
         active_blk = next((b for b in blocks if b["id"] == active_id), None)
         director_headline = active_blk["tag"] if active_blk else "核心提示词拆解"
@@ -1432,18 +673,17 @@ def build_split_prompt_html(
             rich = format_prompt_html(blk["text"])
             dense_cls = " dense" if len(blk["text"]) > 130 else ""
             acc_items.append(f"""
-            <div class="acc-expanded">
+            <div class="acc-expanded" data-box>
               <div class="acc-exp-header">
-                <span class="acc-exp-tag">{_esc(blk['tag'])}</span>
-                <span class="acc-exp-pill">PART 0{idx}</span>
+                <span class="acc-exp-tag" data-fit="25">{_esc(blk['tag'])}</span>
+                <span class="acc-exp-pill">PART {idx:02d}</span>
               </div>
-              <div class="prompt-body{dense_cls}">{rich}</div>
+              <div class="prompt-body{dense_cls}" data-fit="22">{rich}</div>
             </div>""")
         else:
             acc_items.append(f"""
             <div class="acc-collapsed">
               <span class="acc-tag">{_esc(blk['tag'])}</span>
-              <span class="acc-status">0{idx} / 0{len(blocks)}</span>
             </div>""")
 
     body = f"""
@@ -1458,19 +698,19 @@ def build_split_prompt_html(
           <span class="param-label">NODE</span>
           <span class="param-val">{_esc(seg.get('modelPill', ''))}</span>
         </div>
-        <div class="director-note">
+        <div class="director-note" data-box>
           <div>
-            <div class="dn-kicker">DIRECTOR'S NOTE · 导演批注</div>
-            <div class="dn-headline">{_esc(director_headline)}</div>
-            <div class="dn-body">{_esc(director_note)}</div>
+            {_stamp()}
+            <div class="dn-headline" data-fit="27">{_esc(director_headline)}</div>
+            <div class="dn-body" data-fit="20">{_esc(director_note)}</div>
           </div>
           {refs_html}
         </div>
       </div>
-      <div class="sp-right glass-panel">
+      <div class="sp-right">
         <div class="sp-right-head">
           <span class="sp-right-title">{_esc(seg.get('promptTitle', '分镜提示词精读'))}</span>
-          <span class="sp-right-meta">SCRIPT DECONSTRUCTION · 0{active_num} / 0{len(blocks)}</span>
+          <span class="sp-right-meta">{active_num:02d} / {len(blocks):02d}</span>
         </div>
         <div class="accordion-list">
           {''.join(acc_items)}
@@ -1478,6 +718,22 @@ def build_split_prompt_html(
       </div>
     </div>"""
     return _shell_html(spec, seg["chapterLabel"], cur_s, total_s, body, subtitle=subtitle, ambient_path=ambient_path)
+
+
+def _contact_images(first: str, second: str) -> str:
+    """Stack wide sheets, but put portrait references side by side."""
+    from PIL import Image
+
+    paths = [p for p in dict.fromkeys((first, second)) if p and Path(p).is_file()]
+    wide = False
+    if len(paths) == 2:
+        with Image.open(paths[0]) as a, Image.open(paths[1]) as b:
+            wide = a.width / a.height + b.width / b.height > 3
+    images = "".join(
+        f'<div class="asset-img-box"><img src="{_file_data_uri(path)}" alt=""></div>'
+        for path in paths
+    )
+    return f'<div class="asset-imgs{" wide" if wide else ""}">{images}</div>'
 
 
 def build_asset_board_html(
@@ -1501,11 +757,7 @@ def build_asset_board_html(
         cls = "active" if is_act else "dim"
         p1 = spec.get("assets", {}).get(c["assetKey"], "")
         p2 = spec.get("assets", {}).get(c.get("secondAssetKey", ""), "")
-        u1, u2 = _file_data_uri(p1), _file_data_uri(p2)
-        if u1 and u2:
-            imgs_html = f'<div class="asset-imgs"><div class="asset-img-box"><img src="{u1}"></div><div class="asset-img-box"><img src="{u2}"></div></div>'
-        else:
-            imgs_html = f'<div class="asset-imgs single"><div class="asset-img-box"><img src="{u1}"></div></div>'
+        imgs_html = _contact_images(p1, p2)
         cards_html.append(f"""
         <div class="asset-card {cls}">
           <div class="asset-card-head">
@@ -1523,15 +775,16 @@ def build_asset_board_html(
           {_reticles_html()}
           <div class="shot-badge"><span class="shot-badge-dot"></span>成片实景对照</div>
         </div>
-        <div class="ab-detail">
-          <div class="ab-detail-title">{_esc(act.get('title', ''))}</div>
+        <div class="ab-detail" data-box>
+          {_stamp("兜导批注", "CONTACT SHEET")}
+          <div class="ab-detail-title" data-fit="26">{_esc(act.get('title', ''))}</div>
           <div>
             <div class="ab-field-lbl">ROLE · 核心分工</div>
-            <div class="ab-field-val">{_esc(act.get('role', ''))}</div>
+            <div class="ab-field-val" data-fit="21">{_esc(act.get('role', ''))}</div>
           </div>
           <div>
             <div class="ab-field-lbl tip">CRAFT · 实战细节与避坑</div>
-            <div class="ab-field-val sec">{_esc(act.get('detail', ''))}</div>
+            <div class="ab-field-val sec" data-fit="21">{_esc(act.get('detail', ''))}</div>
           </div>
         </div>
       </div>
@@ -1554,26 +807,27 @@ def build_ab_compare_html(
     top_uri = _file_data_uri(top_frame_path)
     bot_uri = _file_data_uri(bot_frame_path)
     bullets_html = "".join(
-        f'<div class="cmp-bullet"><div class="cmp-bullet-head">{_esc(b["head"])}</div><div class="cmp-bullet-body">{_esc(b["body"])}</div></div>'
-        for b in seg.get("sideBullets", [])
+        f'<div class="cmp-bullet"><span class="cmp-index">{i:02d}</span>'
+        f'<div class="cmp-bullet-head">{_esc(b["head"])}</div><div class="cmp-bullet-body">{_esc(b["body"])}</div></div>'
+        for i, b in enumerate(seg.get("sideBullets", []), 1)
     )
     body = f"""
     <div class="cmp-grid">
       <div class="cmp-left">
-        <div class="cmp-mon-wrap rose">
+        <div class="cmp-mon-wrap take-a">
           <div class="cmp-mon-bar">
             <div class="cmp-mon-bar-left">
-              <span class="status-chip rose">{_esc(seg.get('topStatus', 'TAKE A'))}</span>
+              <span class="status-chip">{_esc(seg.get('topStatus', 'TAKE A'))}</span>
               <span class="cmp-mon-lbl">{_esc(seg.get('topLabel', ''))}</span>
             </div>
             <span class="cmp-tc">{float(cue.get('topStart', 0.0)):04.1f}s</span>
           </div>
           <div class="cmp-mon-img" data-slot="top">{f'<img src="{top_uri}" alt="">' if top_uri else ''}{_reticles_html()}</div>
         </div>
-        <div class="cmp-mon-wrap emerald">
+        <div class="cmp-mon-wrap take-b">
           <div class="cmp-mon-bar">
             <div class="cmp-mon-bar-left">
-              <span class="status-chip emerald">{_esc(seg.get('bottomStatus', 'TAKE B'))}</span>
+              <span class="status-chip">{_esc(seg.get('bottomStatus', 'TAKE B'))}</span>
               <span class="cmp-mon-lbl">{_esc(seg.get('bottomLabel', ''))}</span>
             </div>
             <span class="cmp-tc">{float(cue.get('bottomStart', 0.0)):04.1f}s</span>
@@ -1581,9 +835,10 @@ def build_ab_compare_html(
           <div class="cmp-mon-img" data-slot="bot">{f'<img src="{bot_uri}" alt="">' if bot_uri else ''}{_reticles_html()}</div>
         </div>
       </div>
-      <div class="cmp-right glass-panel">
-        <div class="cmp-side-title">{_esc(seg.get('sideTitle', '对照拆解'))}</div>
-        {bullets_html}
+      <div class="cmp-right" data-box>
+        {_stamp("剪辑对照", "A / B CUT")}
+        <div class="cmp-side-title" data-fit="32">{_esc(seg.get('sideTitle', '对照拆解'))}</div>
+        <div class="cmp-list">{bullets_html}</div>
       </div>
     </div>"""
     return _shell_html(spec, seg["chapterLabel"], cur_s, total_s, body, subtitle=subtitle, ambient_path=ambient_path)
@@ -1623,18 +878,18 @@ def build_audio_lab_html(
     for idx, n in enumerate(notes, 1):
         if n["id"] == hl_note:
             notes_html.append(f"""
-            <div class="acc-expanded">
+            <div class="acc-expanded" data-box>
               <div class="acc-exp-header">
-                <span class="acc-exp-tag">{_esc(n['tag'])}</span>
-                <span class="acc-exp-pill">TRACK 0{idx}</span>
+                <span class="acc-exp-tag" data-fit="25">{_esc(n['tag'])}</span>
+                <span class="acc-exp-pill">NOTE {idx:02d}</span>
               </div>
-              <div class="prompt-body dense">{_esc(n['body'])}</div>
+              <div class="prompt-body" data-fit="24">{_esc(n['body'])}</div>
+              <div class="audio-scale"></div>
             </div>""")
         else:
             notes_html.append(f"""
             <div class="acc-collapsed">
               <span class="acc-tag">{_esc(n['tag'])}</span>
-              <span class="acc-status">0{idx} / 0{len(notes)}</span>
             </div>""")
 
     on_air_cls = "" if is_raw else " gold"
@@ -1648,8 +903,8 @@ def build_audio_lab_html(
           {_reticles_html()}
           <div class="on-air-pill{on_air_cls}"><span class="on-air-dot"></span>{on_air_lbl}</div>
         </div>
-        <div class="wave-panel glass-panel">
-          <div class="wave-track {'active-cyan' if is_raw else ''}">
+        <div class="wave-panel">
+          <div class="wave-track {'active-blue' if is_raw else ''}">
             <div class="wave-title">{_esc(seg.get('rawTrackTitle', '轨道 A · 模型直出干声（0 配乐）'))}</div>
             <div class="wave-bars" data-wave="raw">{bars_html(raw_wave, is_raw)}</div>
           </div>
@@ -1659,12 +914,35 @@ def build_audio_lab_html(
           </div>
         </div>
       </div>
-      <div class="au-right glass-panel">
+      <div class="au-right">
+        {_stamp("声音实验室", "SOUND LAB")}
         <div class="au-right-title">{_esc(seg.get('notesTitle', '声音与配乐拆解'))}</div>
         {''.join(notes_html)}
       </div>
     </div>"""
     return _shell_html(spec, seg["chapterLabel"], cur_s, total_s, body, subtitle=subtitle, ambient_path=ambient_path)
+
+
+# A looping strip of 35mm leader is reserved for the recap, away from reading text.
+LEADER = """<svg class="leader" viewBox="0 0 450 204" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="glint" x1="0%" y1="40%" x2="100%" y2="65%">
+      <stop stop-color="#F2BA54" stop-opacity="0"/>
+      <stop offset=".43" stop-color="#F2BA54" stop-opacity=".45"/>
+      <stop offset=".7" stop-color="#FFE1A1" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#F2BA54" stop-opacity=".06"/>
+    </linearGradient>
+    <path id="curl" d="M4 130C146 178 185 12 313 52S331 202 225 148C153 111 289 42 450 102"/>
+    <mask id="leader-mask">
+      <use href="#curl" stroke="white" stroke-width="56"/>
+      <use href="#curl" stroke="black" stroke-width="51" stroke-dasharray="7 5"/>
+      <use href="#curl" stroke="white" stroke-width="41"/>
+      <use href="#curl" stroke="black" stroke-width="37" stroke-dasharray="52 3"/>
+    </mask>
+  </defs>
+  <use href="#curl" stroke="url(#glint)" opacity=".12" stroke-width="56"/>
+  <rect width="450" height="204" fill="url(#glint)" mask="url(#leader-mask)"/>
+</svg>"""
 
 
 def build_takeaway_html(
@@ -1680,16 +958,18 @@ def build_takeaway_html(
     for idx, r in enumerate(seg.get("rules", [])):
         cls = " active" if idx == active_idx else ""
         rows.append(f"""
-        <div class="tk-row{cls}">
+        <div class="tk-row{cls}" data-box>
           <div class="tk-num">{_esc(r['num'])}</div>
           <div class="tk-text">
-            <h2>{_esc(r['title'])}</h2>
-            <p>{_esc(r['desc'])}</p>
+            <h2 data-fit="24">{_esc(r['title'])}</h2>
+            <p data-fit="20">{_esc(r['desc'])}</p>
           </div>
         </div>""")
     body = f"""
     <div class="tk-wrap">
       <div class="tk-head">
+        {LEADER}
+        {_stamp("兜导拉片工坊", "DIRECTOR’S RULES")}
         <h1>{_esc(seg.get('headline', ''))}</h1>
         <p>{_esc(seg.get('subheadline', ''))}</p>
       </div>
@@ -1698,291 +978,95 @@ def build_takeaway_html(
     return _shell_html(spec, seg["chapterLabel"], cur_s, total_s, body, subtitle=subtitle, ambient_path=ambient_path)
 
 
-def build_kinetic_intro_chrome_html(spec: dict, seg: dict) -> str:
-    """Transparent RGBA top HUD + cinema directional scrim for the live sizzle-reel intro."""
-    bb = spec.get("brandBadge") or {}
-    brand_text = bb.get("text") or DEFAULT_BRAND_TEXT
-    logo_uri = _file_data_uri(bb.get("logoPath") or DEFAULT_BRAND_LOGO)
-    logo_img = f'<img src="{logo_uri}" alt="">' if logo_uri else ""
-    ep_code = spec.get("episodeCode", "")
+_TRANSPARENT = "html, body { background: transparent !important; }"
+
+
+def _headline(spec: dict, seg: dict) -> str:
+    title = _esc(seg.get("headline") or seg.get("heroTitle") or spec.get("title", ""))
+    if title.startswith("《") and title.endswith("》"):
+        return f'<span class="bookend">《</span>{title[1:-1]}<span class="bookend">》</span>'
+    return title
+
+
+def _phrases(text: str) -> str:
+    """Prefer a line break at a field separator over splitting a short Chinese phrase."""
+    parts = re.split(r"\s+(?=[·+]\s+)", text or "")
+    return " ".join(f'<span class="phrase">{_esc(part)}</span>' for part in parts)
+
+
+def _metrics(seg: dict, active_idx: int = -1) -> str:
+    accents = {"amber": "gold", "cyan": "blue", "blue": "cobalt", "rose": "red", "emerald": "light"}
+    cards = []
+    for i, metric in enumerate(seg.get("metrics", [])):
+        accent = accents.get(metric.get("accent"), "blue")
+        cls = " active" if i == active_idx else ""
+        cards.append(f"""
+          <div class="ks-card{cls}" style="--accent:var(--{accent})">
+            <div class="ks-head-row">
+              <span class="ks-idx">{i + 1:02d} /</span>
+              <span class="ks-lbl">{_esc(metric.get('label', ''))}</span>
+            </div>
+            <div class="ks-val">{_esc(metric.get('value', ''))}</div>
+            <div class="ks-note">{_phrases(metric.get('note', ''))}</div>
+          </div>""")
+    return "".join(cards)
+
+
+def _intro_disclosure(seg: dict) -> str:
     disclaimer = seg.get("disclaimer")
     if disclaimer is None and seg.get("showDisclaimer", True):
         disclaimer = "基于原作者公开成片与公开画布整理 · 仅作 AI 影视视听与工作流交流学习，原素材版权归原作者所有"
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{BASE_CSS}
-html, body {{
-  width: 1920px; height: 1080px; background: transparent !important; overflow: hidden;
-}}
-.ki-scrim {{
-  position: absolute; inset: 0;
-  background:
-    radial-gradient(ellipse 82% 72% at 72% 38%, rgba(7, 8, 12, 0.04) 0%, rgba(7, 8, 12, 0.56) 64%, rgba(5, 6, 9, 0.88) 100%),
-    linear-gradient(90deg, rgba(6, 7, 11, 0.86) 0%, rgba(6, 7, 11, 0.56) 38%, rgba(6, 7, 11, 0.14) 68%, rgba(6, 7, 11, 0.28) 100%),
-    linear-gradient(180deg, rgba(5, 6, 10, 0.72) 0%, rgba(5, 6, 10, 0.0) 18%, rgba(5, 6, 10, 0.0) 58%, rgba(5, 6, 10, 0.92) 96%, rgba(5, 6, 10, 0.98) 100%);
-}}
-.ki-frame {{
-  position: absolute;
-  inset: 22px 28px 22px 28px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 10px;
-  pointer-events: none;
-}}
-.ki-corner {{
-  position: absolute; width: 26px; height: 26px;
-  border-color: rgba(223, 177, 100, 0.72);
-  border-style: solid; border-width: 0;
-}}
-.ki-corner.tl {{ top: 20px; left: 26px; border-top-width: 2px; border-left-width: 2px; }}
-.ki-corner.tr {{ top: 20px; right: 26px; border-top-width: 2px; border-right-width: 2px; }}
-.ki-corner.bl {{ bottom: 20px; left: 26px; border-bottom-width: 2px; border-left-width: 2px; }}
-.ki-corner.br {{ bottom: 20px; right: 26px; border-bottom-width: 2px; border-right-width: 2px; }}
-.ki-top {{
-  position: absolute; top: 36px; left: 54px; right: 54px;
-  display: flex; align-items: center; justify-content: space-between;
-}}
-.ki-top-left {{
-  display: flex; align-items: center; gap: 16px;
-}}
-.ki-ep-badge {{
-  font-family: var(--font-mono); font-size: 16px; font-weight: 700;
-  letter-spacing: 0.14em; color: #0B0D12;
-  background: linear-gradient(135deg, #F5D594 0%, #D9A452 100%);
-  padding: 5px 14px; border-radius: 5px;
-  box-shadow: 0 4px 18px rgba(223, 177, 100, 0.36);
-}}
-.ki-live-slot {{
-  width: 470px; height: 34px;
-}}
-.ki-disc {{
-  position: absolute; left: 56px; bottom: 108px;
-  font-size: 15px; font-weight: 400; letter-spacing: 0.04em;
-  color: rgba(212, 216, 226, 0.56);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
-}}
-</style></head>
-<body>
-  <div class="ki-scrim"></div>
-  <div class="ki-frame"></div>
-  <div class="ki-corner tl"></div><div class="ki-corner tr"></div>
-  <div class="ki-corner bl"></div><div class="ki-corner br"></div>
-  <div class="ki-top">
-    <div class="ki-top-left">
-      <span class="ki-ep-badge">{_esc(ep_code or 'FILM STUDY')}</span>
-      <div class="ki-live-slot" data-slot="hud_live"></div>
-    </div>
-    <div class="brand-pill">{logo_img}<span>{_esc(brand_text)}</span></div>
-  </div>
-  <div class="ki-disc">{_esc(disclaimer or '')}</div>
-</body></html>"""
+    return f'<div class="ki-disc">{_esc(disclaimer or "")}</div>'
+
+
+def build_kinetic_ident_html(spec: dict, seg: dict) -> str:
+    """Keep the signature and credit fixed across the projection cut."""
+    return _document(f"""
+      <div class="ki-top">{_brand_html(spec)}</div>
+      {_intro_disclosure(seg)}""", _TRANSPARENT)
+
+
+def build_kinetic_intro_chrome_html(spec: dict, seg: dict) -> str:
+    """Persistent scrim, live timecode slot and disclosure above the source reel."""
+    slate, _ = _slate(spec, seg.get("chapterLabel", ""))
+    return _document(f"""
+      <div class="ki-scrim"></div>
+      <div class="film-grain"></div>
+      <div class="ki-frame"><div class="reticle bl"></div><div class="reticle br"></div></div>
+      <div class="ki-top">
+        {slate}
+        <div class="ki-live-slot" data-slot="hud_live"></div>
+        {_brand_html(spec)}
+      </div>
+      {_intro_disclosure(seg)}""", _TRANSPARENT)
 
 
 def build_kinetic_intro_hero_html(spec: dict, seg: dict) -> str:
-    """Transparent RGBA monumental cinema main-title lockup for Cue 1 (slides & fades over live montage)."""
-    badge = seg.get("badge") or "FILM STUDY MASTERCLASS · 双源深度拉片"
-    headline = seg.get("headline") or seg.get("heroTitle") or spec.get("title", "")
-    accent_tag = seg.get("heroTag") or "第 1 集 · 全画布 69 节点实测拆解"
-    sub = seg.get("subheadline") or seg.get("heroSubtitle") or ""
-    hook_chips = seg.get("hookChips") or [
-        "Seedance 2.5 主力 30s 长镜",
-        "16 张资产卡零漏讲",
-        "5 组废片 & 彩蛋 AB 揭秘",
-    ]
-    chips_html = "".join(
-        f'<span class="kh-chip"><span class="kh-dot"></span>{_esc(ch)}</span>'
-        for ch in hook_chips
-    )
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{BASE_CSS}
-html, body {{
-  width: 1920px; height: 1080px; background: transparent !important; overflow: hidden;
-}}
-.kh-wrap {{
-  position: absolute;
-  left: 72px; top: 270px; width: 1120px;
-  display: flex; flex-direction: column; gap: 22px;
-}}
-.kh-kicker {{
-  display: inline-flex; align-items: center; gap: 10px;
-  align-self: flex-start;
-  font-family: var(--font-mono); font-size: 16px; font-weight: 600;
-  letter-spacing: 0.16em; color: var(--gold-bright);
-  padding: 7px 18px; border-radius: 999px;
-  background: rgba(16, 18, 26, 0.72);
-  border: 1px solid rgba(223, 177, 100, 0.48);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-}}
-.kh-kdot {{
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #F4C469; box-shadow: 0 0 12px #F4C469;
-}}
-.kh-h1 {{
-  font-family: var(--font-serif);
-  font-size: 84px; font-weight: 700; line-height: 1.08;
-  letter-spacing: 0.03em;
-  color: #FAF6EE;
-  text-shadow: 0 10px 38px rgba(0, 0, 0, 0.82), 0 2px 6px rgba(0, 0, 0, 0.9);
-}}
-.kh-tag-row {{
-  display: flex; align-items: center; gap: 18px;
-}}
-.kh-gold-tag {{
-  font-size: 28px; font-weight: 700; letter-spacing: 0.06em;
-  color: #101218;
-  background: linear-gradient(135deg, #F8DC9E 0%, #DFB164 55%, #C8923E 100%);
-  padding: 7px 22px; border-radius: 8px;
-  box-shadow: 0 10px 30px rgba(223, 177, 100, 0.34);
-}}
-.kh-sub {{
-  font-size: 26px; font-weight: 500; line-height: 1.45;
-  color: rgba(244, 241, 234, 0.90);
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.85);
-  max-width: 980px;
-}}
-.kh-rule {{
-  width: 680px; height: 3px; border-radius: 2px;
-  background: linear-gradient(90deg, rgba(243, 209, 146, 0.95) 0%, rgba(223, 177, 100, 0.35) 68%, transparent 100%);
-}}
-.kh-chips {{
-  display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px;
-}}
-.kh-chip {{
-  display: inline-flex; align-items: center; gap: 9px;
-  font-size: 20px; font-weight: 500; color: #F4F1EA;
-  padding: 9px 18px; border-radius: 10px;
-  background: rgba(14, 17, 24, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}}
-.kh-dot {{
-  width: 7px; height: 7px; border-radius: 50%;
-  background: #72B8D4; box-shadow: 0 0 8px #72B8D4;
-}}
-</style></head>
-<body>
-  <div class="kh-wrap">
-    <div class="kh-kicker"><span class="kh-kdot"></span>{_esc(badge)}</div>
-    <h1 class="kh-h1">{_esc(headline)}</h1>
-    <div class="kh-tag-row"><span class="kh-gold-tag">{_esc(accent_tag)}</span></div>
-    <div class="kh-rule" data-slot="gold_rule"></div>
-    <div class="kh-sub">{_esc(sub)}</div>
-    <div class="kh-chips">{chips_html}</div>
-  </div>
-</body></html>"""
+    """Independent RGBA title layer. All factual copy comes from the current reel."""
+    badge = _esc(seg.get("badge") or "FILM STUDY MASTERCLASS")
+    tag = _esc(seg.get("heroTag") or "")
+    sub = _phrases(seg.get("subheadline") or seg.get("heroSubtitle") or "")
+    chips = "".join(f'<span class="kh-chip">{_esc(ch)}</span>' for ch in seg.get("hookChips") or [])
+    return _document(f"""
+      <div class="kh-wrap" data-box>
+        <div class="kh-kicker">{PROJECTOR}<span class="workshop">兜导拉片工坊</span>{badge}</div>
+        <h1 class="kh-h1" data-fit="56">{_headline(spec, seg)}</h1>
+        {f'<div class="kh-gold-tag">{tag}</div>' if tag else ''}
+        <div class="gold-rule" data-slot="gold_rule"></div>
+        <div class="kh-sub" data-fit="24">{sub}</div>
+        {f'<div class="kh-chips">{chips}</div>' if chips else ''}
+      </div>""", _TRANSPARENT)
 
 
 def build_kinetic_intro_specs_html(spec: dict, seg: dict, active_idx: int = 0) -> str:
-    """Transparent RGBA translucent frosted-glass HUD telemetry deck for Cue 2 (sequential spotlight over live video)."""
-    headline = seg.get("headline") or seg.get("heroTitle") or spec.get("title", "")
-    metrics = seg.get("metrics", [])
-    acc_map = {
-        "amber": "#F3D192",
-        "cyan": "#7AD0EE",
-        "emerald": "#73DCAD",
-        "rose": "#F08A98",
-        "blue": "#8BB8F5",
-    }
-    default_accents = ["amber", "cyan", "emerald", "rose"]
-    cards_html = []
-    for idx, m in enumerate(metrics):
-        acc = acc_map.get(m.get("accent", default_accents[idx % len(default_accents)]), "#F3D192")
-        cls = " active" if idx == active_idx else ""
-        note = m.get("note", "")
-        cards_html.append(f"""
-        <div class="ks-card{cls}" style="--acc:{acc}">
-          <div class="ks-top-bar"></div>
-          <div class="ks-head-row">
-            <span class="ks-idx">SPEC 0{idx+1}</span>
-            <span class="ks-lbl">{_esc(m.get('label', ''))}</span>
-          </div>
-          <div class="ks-val">{_esc(m.get('value', ''))}</div>
-          <div class="ks-note">{_esc(note)}</div>
-        </div>""")
-
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{BASE_CSS}
-html, body {{
-  width: 1920px; height: 1080px; background: transparent !important; overflow: hidden;
-}}
-.ks-header {{
-  position: absolute; left: 72px; top: 122px;
-  display: flex; flex-direction: column; gap: 10px;
-}}
-.ks-kicker {{
-  font-family: var(--font-mono); font-size: 16px; font-weight: 600;
-  letter-spacing: 0.16em; color: var(--gold-bright);
-}}
-.ks-title {{
-  font-family: var(--font-serif); font-size: 46px; font-weight: 700;
-  color: #FAF6EE; letter-spacing: 0.03em;
-  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.88);
-}}
-.ks-rule {{
-  width: 440px; height: 2px;
-  background: linear-gradient(90deg, rgba(243, 209, 146, 0.9) 0%, transparent 100%);
-}}
-.ks-deck {{
-  position: absolute;
-  left: 64px; right: 64px; bottom: 152px;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px;
-}}
-.ks-card {{
-  position: relative; overflow: hidden;
-  border-radius: 16px; padding: 24px 24px 22px 24px;
-  background: rgba(11, 14, 21, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  transition: none;
-}}
-.ks-card.active {{
-  background: linear-gradient(155deg, rgba(28, 24, 18, 0.88) 0%, rgba(14, 17, 26, 0.86) 100%);
-  border-color: var(--acc);
-  transform: translateY(-10px);
-  box-shadow: 0 26px 56px rgba(0, 0, 0, 0.72), 0 0 28px rgba(223, 177, 100, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}}
-.ks-top-bar {{
-  position: absolute; top: 0; left: 0; right: 0; height: 3px;
-  background: var(--acc); opacity: 0.35;
-}}
-.ks-card.active .ks-top-bar {{
-  height: 4px; opacity: 1.0;
-  box-shadow: 0 0 16px var(--acc);
-}}
-.ks-head-row {{
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 12px;
-}}
-.ks-idx {{
-  font-family: var(--font-mono); font-size: 14px; font-weight: 700;
-  letter-spacing: 0.14em; color: var(--acc);
-}}
-.ks-lbl {{
-  font-size: 17px; font-weight: 500; color: rgba(235, 238, 246, 0.82);
-}}
-.ks-val {{
-  font-family: var(--font-mono); font-size: 40px; font-weight: 700;
-  color: #FAF6EE; letter-spacing: -0.01em; line-height: 1.15;
-  margin-bottom: 10px;
-}}
-.ks-card.active .ks-val {{
-  color: var(--acc);
-  text-shadow: 0 0 22px rgba(243, 209, 146, 0.28);
-}}
-.ks-note {{
-  font-size: 18px; font-weight: 400; line-height: 1.4;
-  color: rgba(214, 219, 230, 0.82);
-}}
-.ks-card.active .ks-note {{
-  color: #F4F1EA;
-}}
-</style></head>
-<body>
-  <div class="ks-header">
-    <div class="ks-kicker">TECHNICAL TELEMETRY · 画布底层 69 节点实测参数</div>
-    <div class="ks-title">{_esc(headline)}</div>
-    <div class="ks-rule" data-slot="gold_rule"></div>
-  </div>
-  <div class="ks-deck">{''.join(cards_html)}</div>
-</body></html>"""
+    """Independent RGBA parameter deck with one illuminated card per beat."""
+    return _document(f"""
+      <div class="ks-header">
+        <div class="ks-kicker">{PROJECTOR}<span class="workshop">兜导拉片工坊</span> 画布参数 / SPECS</div>
+        <div class="ks-title">{_headline(spec, seg)}</div>
+        <div class="gold-rule" data-slot="gold_rule"></div>
+      </div>
+      <div class="ks-deck">{_metrics(seg, active_idx)}</div>""", _TRANSPARENT)
 
 
 def build_title_overview_html(
@@ -1993,20 +1077,7 @@ def build_title_overview_html(
     subtitle: str = "",
     ambient_path: str | None = None,
 ) -> str:
-    acc_map = {
-        "amber": "#DFB164",
-        "cyan": "#72B8D4",
-        "emerald": "#67C09C",
-        "rose": "#D9727F",
-        "blue": "#7AA8E8",
-    }
-    metrics = seg.get("metrics", [])
-    m_html = "".join(
-        f'<div class="to-mcard" style="--m-acc:{acc_map.get(m.get("accent", "amber"), "#DFB164")}">'
-        f'<div class="to-mval">{_esc(m["value"])}</div>'
-        f'<div class="to-mlbl">{_esc(m["label"])}</div></div>'
-        for m in metrics
-    )
+    m_html = _metrics(seg)
     fn = seg.get("footnote", "")
     fn_html = (
         f'<div class="to-banner"><span class="to-btag">工程发现</span><div class="to-btxt">{_esc(fn)}</div></div>'
@@ -2024,8 +1095,8 @@ def build_title_overview_html(
     body = f"""
     <div class="to-wrap">
       <div>
-        <div class="to-kicker">{_esc(seg.get('badge', 'FILM STUDY LAB'))}</div>
-        <h1 class="to-h1">{_esc(seg.get('headline', ''))}</h1>
+        <div class="to-kicker">{PROJECTOR}<span class="workshop">兜导拉片工坊</span>{_esc(seg.get('badge', 'FILM STUDY LAB'))}</div>
+        <h1 class="to-h1">{_headline(spec, seg)}</h1>
         <div class="to-sub">{_esc(seg.get('subheadline', ''))}</div>
       </div>
       <div class="to-metrics">{m_html}</div>
@@ -2035,26 +1106,20 @@ def build_title_overview_html(
 
 
 def build_cinema_watch_topbar_html(spec: dict, seg: dict, cur_s: float, total_s: float) -> str:
-    bb = spec.get("brandBadge") or {}
-    brand_text = bb.get("text") or DEFAULT_BRAND_TEXT
-    logo_uri = _file_data_uri(bb.get("logoPath") or DEFAULT_BRAND_LOGO)
-    logo_img = f'<img src="{logo_uri}" alt="">' if logo_uri else ""
-    pct = min(100.0, max(0.0, (cur_s / max(1e-3, total_s)) * 100.0))
-    q = seg.get("questionBanner", "")
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><style>{BASE_CSS}
-html, body {{ width: 1920px; height: 92px; background: transparent; }}
-</style></head>
-<body>
-<div class="cw-overlay">
-  <div class="topbar-progress" style="width:{pct:.2f}%"></div>
-  <div class="cw-left">
-    <span class="cw-chip">{_esc(seg.get('chapterLabel', ''))}</span>
-    <span class="cw-q">{_esc(q)}</span>
-  </div>
-  <div class="brand-pill">{logo_img}<span>{_esc(brand_text)}</span></div>
-</div>
-</body></html>"""
+    slate, chapter = _slate(spec, seg.get("chapterLabel", ""))
+    question = _esc(seg.get("questionBanner", ""))
+    pair = re.fullmatch(r"(.*?)\s*(①.*?)\s*(②.*)", question)
+    if pair:
+        lead, first, second = pair.groups()
+        question = (f'<div class="cw-questions"><strong>{lead}</strong>'
+                    f'<div><p>{first}</p><p>{second}</p></div></div>')
+    return _document(f"""
+      <div class="cw-overlay" data-box>
+        {_progress(cur_s, total_s)}
+        <div class="cw-left">{slate}<span class="cw-label">{chapter}</span></div>
+        <div class="cw-q" data-fit="18">{question}</div>
+        {_brand_html(spec)}
+      </div>""", "html, body { height: 92px; }")
 
 
 class HtmlRenderSession:

@@ -1,4 +1,4 @@
-import { ImageOff } from "lucide-react";
+import { ImageOff, VideoOff } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { promptReferenceStatusLabel, type PromptReference } from "./PromptReferenceStrip";
@@ -51,9 +51,11 @@ export function computeHoverPreviewPosition(
 
 export function ReferenceHoverPreview({ reference, anchor }: ReferenceHoverPreviewProps) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [position, setPosition] = useState<HoverPreviewPosition | null>(null);
   const name = reference.label || reference.reference;
+  const isVideo = reference.kind === "video";
+  const ErrorIcon = isVideo ? VideoOff : ImageOff;
   const status = reference.assetStatus ?? "";
   const caution = /^(?:REJECTED|SUPERSEDED|BLOCKED)/.test(status);
 
@@ -70,11 +72,10 @@ export function ReferenceHoverPreview({ reference, anchor }: ReferenceHoverPrevi
   }, [anchor]);
 
   useLayoutEffect(() => {
-    setImageFailed(false);
     updatePosition();
     window.addEventListener("resize", updatePosition);
     return () => window.removeEventListener("resize", updatePosition);
-  }, [reference.url, updatePosition]);
+  }, [failed, updatePosition]);
 
   const portalTarget = anchor.closest("dialog") ?? document.body;
 
@@ -87,9 +88,11 @@ export function ReferenceHoverPreview({ reference, anchor }: ReferenceHoverPrevi
       style={position ? { left: `${position.left}px`, top: `${position.top}px` } : { left: "-9999px", top: "-9999px" }}
     >
       <div className="prompt-reference-hover-media">
-        {!imageFailed && reference.url
-          ? <img src={reference.url} alt={name} decoding="async" onLoad={updatePosition} onError={() => setImageFailed(true)} />
-          : <span className="prompt-reference-hover-error"><ImageOff size={22} aria-hidden="true" />图片暂无法加载</span>}
+        {failed || !reference.url
+          ? <span className="prompt-reference-hover-error"><ErrorIcon size={22} aria-hidden="true" />{isVideo ? "视频暂无法播放" : "图片暂无法加载"}</span>
+          : isVideo
+            ? <video src={reference.url} muted autoPlay loop playsInline tabIndex={-1} onLoadedMetadata={updatePosition} onError={() => setFailed(true)} />
+            : <img src={reference.url} alt={name} decoding="async" onLoad={updatePosition} onError={() => setFailed(true)} />}
       </div>
       <div className="prompt-reference-hover-meta">
         <strong>{name}</strong>
@@ -97,7 +100,7 @@ export function ReferenceHoverPreview({ reference, anchor }: ReferenceHoverPrevi
           {reference.reference && <code>{reference.reference}</code>}
           {reference.version && <span>{reference.version}</span>}
           {status && <span className={caution ? "is-caution" : undefined}>{promptReferenceStatusLabel(status)}</span>}
-          <span className="prompt-reference-hover-hint">点击放大</span>
+          <span className="prompt-reference-hover-hint">{isVideo ? "点击播放" : "点击放大"}</span>
         </div>
       </div>
     </div>,

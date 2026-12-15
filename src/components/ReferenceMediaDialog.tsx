@@ -1,6 +1,7 @@
 import { ImageOff, Maximize2, Minimize2, Play, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { VideoPreview } from "./MediaPreview";
 import { isPlayablePromptReference, promptReferenceKindLabel, promptReferenceStatusLabel, type PromptReference } from "./PromptReferenceStrip";
 import "./ReferenceMedia.css";
 
@@ -92,9 +93,13 @@ export function ReferenceMediaDialog({ reference, trigger, autoPlay = false, onC
   return createPortal(
     <dialog
       ref={dialogRef}
-      className={`reference-media-dialog${reference.kind === "audio" ? " reference-media-dialog-audio" : ""}`}
+      className={`reference-media-dialog reference-media-dialog-${reference.kind}`}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
+      onKeyDown={(event) => {
+        // Keep player seek keys out of the document's previous/next shortcuts.
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") event.stopPropagation();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -130,6 +135,8 @@ export function ReferenceMediaDialog({ reference, trigger, autoPlay = false, onC
 
         {!available
           ? <p className="reference-media-error" role="status">{reference.reason ?? "此引用暂不可预览。"}</p>
+          : reference.kind === "video"
+            ? <VideoPreview key={reference.url} src={reference.url} name={name} autoPlay={autoPlay} onPlay={pauseOtherMedia} />
           : reference.kind === "image"
             ? <>
               <div className="reference-media-image-tools">

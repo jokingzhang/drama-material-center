@@ -136,9 +136,18 @@ test('single portrait source, one shot, frame stepping and keyboard clamping', (
   assert.equal(p.frame(),1);
 });
 
+test('unit files download independently without changing the master clock', () => {
+  const p = load({unitDownloads:[{src:'../U01.mp4',label:'U01'},{src:'../U02.mp4',label:'U02'}]});
+  assert.equal(p.version.children.length,3);
+  assert.deepEqual(p.downloads.children.slice(-2).map(a=>a.href),['../U01.mp4','../U02.mp4']);
+  p.cards[2].onclick();
+  assert.equal(p.frame(),120);
+});
+
 test('media paths are relative and local', () => {
   for(const src of ['https://example.test/vid.mp4', 'javascript:alert(1)', '//remote/', '/abs.mp4', '\\bad']) {
     assert.throws(() => load({sources:[{src,label:'测试'}]}),/相对路径/);
     assert.throws(() => load({strip:src}),/相对路径/);
+    assert.throws(() => load({unitDownloads:[{src,label:'U01'}]}),/相对路径/);
   }
 });
