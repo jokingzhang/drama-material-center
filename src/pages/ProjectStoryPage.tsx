@@ -1454,8 +1454,8 @@ export function ProjectStoryPage() {
   const exactStory = storyResult?.key === requestKey ? storyResult.story : cachedExactStory;
   const sameProjectShell = (storyResult?.projectId === projectId ? storyResult.story : undefined)
     ?? peekProjectStoryShell(projectId);
-  const story = exactStory ?? (!episodeId ? sameProjectShell : sameProjectShell);
-  const waitingEpisodeDetail = Boolean(episodeId && story && story.episode?.id !== episodeId);
+  const story = exactStory ?? sameProjectShell;
+  const waitingEpisodeDetail = Boolean(episodeId && exactStory?.episode?.id !== episodeId);
   const error = errorResult?.key === requestKey ? errorResult.message : "";
   const viewKey = `${projectId}:${activeSection}:${characterId ?? ""}:${locationId ?? ""}:${episodeId ?? ""}:${sceneId ?? ""}:${Boolean(story)}:${waitingEpisodeDetail}`;
 
@@ -1492,14 +1492,32 @@ export function ProjectStoryPage() {
   useEffect(() => {
     const controller = new AbortController();
     setErrorResult(undefined);
-    getProjectStory(projectId, episodeId, controller.signal)
-      .then((nextStory) => { setStoryResult({ key: requestKey, projectId, story: nextStory }); })
-      .catch((reason: unknown) => {
-        if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+    let pending = false;
+    let loaded = false;
+    async function refresh() {
+      if (pending) return;
+      pending = true;
+      try {
+        const nextStory = await getProjectStory(projectId, episodeId, controller.signal);
+        if (controller.signal.aborted) return;
+        loaded = true;
+        setErrorResult(undefined);
+        setStoryResult({ key: requestKey, projectId, story: nextStory });
+      } catch (reason) {
+        if (!controller.signal.aborted && !loaded) {
           setErrorResult({ key: requestKey, message: reason instanceof Error ? reason.message : "无法读取剧本业务索引" });
         }
-      });
-    return () => controller.abort();
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    // Production files can change while the original episode tab is in the background.
+    if (episodeId) window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+    };
   }, [episodeId, projectId, requestKey]);
 
   const character = useMemo(() => story?.characters.find((candidate) => candidate.id === characterId), [characterId, story]);
@@ -1507,7 +1525,7 @@ export function ProjectStoryPage() {
   const previewSearch = new URLSearchParams(location.search);
   const previewId = previewSearch.get("preview");
   const previewItemIds = previewSearch.getAll("previewItem");
-  const previewAsset = useMemo(() => story?.assets.find((asset) => asset.assetId === previewId), [previewId, story]);
+  const previewAsset = useMemo(() => exactStory?.assets.find((asset) => asset.assetId === previewId), [previewId, exactStory]);
   const scopedPreviewAssets = story
     ? previewItemIds.map((assetId) => story.assets.find((asset) => asset.assetId === assetId)).filter((asset): asset is StoryAssetLink => Boolean(asset))
     : [];

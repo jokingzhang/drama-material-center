@@ -53,7 +53,7 @@ export function PreviewPane({
       .then((value) => { if (!cancelled) setText(value); })
       .catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "文件读取失败"); });
     return () => { cancelled = true; };
-  }, [asset, isTextAsset]);
+  }, [asset.url, asset.updatedAt, isTextAsset]);
 
   useEffect(() => {
     if (!copied) return;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { PromptReferenceItem, PromptReferencePreview } from "../src/types/story.ts";
 import { createProjectWorkspace, ProjectWorkspaceError } from "./projectWorkspace.ts";
 
@@ -39,9 +40,13 @@ function string(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function current(binding: Binding) {
-  const status = string(binding.status) ?? string(binding.decisionStatus) ?? "";
-  return status !== "SUPERSEDED" && !status.startsWith("REJECTED");
+function bindingStatus(binding: Binding) {
+  return string(binding.status) ?? string(binding.decisionStatus) ?? "";
+}
+
+function planMatchesStatus(binding: Binding, archived: boolean) {
+  const status = bindingStatus(binding);
+  return !status.startsWith("REJECTED") && (status === "SUPERSEDED") === archived;
 }
 
 /** Indexes use library-relative paths; reference plans also use project-relative library/ paths. */
@@ -250,7 +255,12 @@ export function createPromptReferenceResolver(workspaceRoot: string) {
       }
       const episodeIds = new Set(promptBindings.flatMap((binding) => string(binding.subject?.episodeId) ? [binding.subject!.episodeId as string] : []));
       if (episodeIds.size > 1) return conflict("提示词同时绑定了不同分集，无法确定引用计划。");
-      const plans = assets.filter((binding) => binding.role === "reference-plan" && current(binding)
+      // Only explicitly superseded prompts may read archived plans. Never use an
+      // older plan to cover a missing mapping for a current prompt.
+      const archived = promptBindings.every((binding) => bindingStatus(binding) === "SUPERSEDED");
+      const bodyTokens = new Set(body.match(/\{\{(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\}\}/g) ?? []);
+      const plans = assets.filter((binding) => binding.role === "reference-plan"
+        && planMatchesStatus(binding, archived)
         && (episodeIds.size === 0 || !binding.subject?.episodeId || episodeIds.has(binding.subject.episodeId as string)));
       const planBindingsByPath = new Map<string, Binding>();
       for (const plan of plans) {
@@ -285,7 +295,18 @@ export function createPromptReferenceResolver(workspaceRoot: string) {
               mismatchedVersion = true;
               continue;
             }
-            matches.push({ planPath: path, unit, references: unitReferences(unit) });
+            const references = unitReferences(unit);
+            if (archived) {
+              // Episode plans often carry an unchanged shot through several revisions.
+              // Accept only a full one-to-one mapping and collapse identical copies.
+              const tokens = new Set(references?.map((raw) => referenceToken(raw, body)));
+              if (!references || !bodyTokens.size || references.length !== bodyTokens.size
+                || ![...bodyTokens].every((token) => tokens.has(token))) continue;
+              if (matches.some((match) => match.planPath !== path
+                && (match.unit.unitId ?? match.unit.id) === (unit.unitId ?? unit.id)
+                && isDeepStrictEqual(match.references, references))) continue;
+            }
+            matches.push({ planPath: path, unit, references });
           }
         } catch (error) {
           if (!(error instanceof ProjectWorkspaceError) && !(error instanceof SyntaxError)) throw error;
@@ -306,7 +327,7 @@ export function createPromptReferenceResolver(workspaceRoot: string) {
         references.push({ raw, token });
       }
       // A placeholder with no mapping stays visible as an explicit, unplayable card.
-      for (const token of new Set(body.match(/\{\{(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\}\}/g) ?? [])) {
+      for (const token of bodyTokens) {
         if (!references.some((reference) => reference.token === token)) references.push({ raw: {}, token });
       }
       references.sort((left, right) => {
@@ -319,6 +340,7 @@ export function createPromptReferenceResolver(workspaceRoot: string) {
         promptSha256: promptHash,
         ...(string(match.unit.unitId) ?? string(match.unit.id) ? { unitId: string(match.unit.unitId) ?? string(match.unit.id) } : {}),
         sourcePlanPath: match.planPath,
+        ...(archived ? { historical: true } : {}),
         state: "RESOLVED",
         references: await Promise.all(references.map(({ raw, token }) => resolveReference(projectRoot, projectId, raw, token, assets))),
       };

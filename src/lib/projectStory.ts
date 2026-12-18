@@ -31,14 +31,16 @@ function readLocalStoryCache(projectId: string, episodeId?: string): ProjectStor
 }
 
 function writeStoryCache(projectId: string, episodeId: string | undefined, model: ProjectStoryReadModel) {
+  // Keep navigation responsive, but never persist an episode's document IDs:
+  // they are positions in a mutable index and can point at an obsolete draft.
+  storyShellCache.set(projectId, model);
+  if (episodeId) return;
   const key = storyCacheKey(projectId, episodeId);
   storyMemoryCache.delete(key);
   storyMemoryCache.set(key, model);
   if (storyMemoryCache.size > MAX_MEMORY_ENTRIES) {
     storyMemoryCache.delete(storyMemoryCache.keys().next().value!);
   }
-  storyShellCache.set(projectId, model);
-
   if (typeof window === "undefined") return;
   try {
     const serialized = JSON.stringify(model);
@@ -51,6 +53,7 @@ function writeStoryCache(projectId: string, episodeId: string | undefined, model
 }
 
 export function peekProjectStoryCache(projectId: string, episodeId?: string): ProjectStoryReadModel | undefined {
+  if (episodeId) return undefined;
   const key = storyCacheKey(projectId, episodeId);
   const inMemory = storyMemoryCache.get(key);
   if (inMemory) return inMemory;
@@ -79,6 +82,7 @@ export async function getProjectStory(projectId: string, episodeId?: string, sig
     });
     if (!response.ok) throw await responseError(response, "无法读取项目剧本业务索引。");
     const model = await response.json() as ProjectStoryReadModel;
+    signal?.throwIfAborted();
     writeStoryCache(projectId, episodeId, model);
     return model;
   })();

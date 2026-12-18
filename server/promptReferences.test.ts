@@ -114,6 +114,43 @@ describe("exact prompt reference reads", () => {
     expect(await f.read()).toMatchObject({ state: "CONFLICT", references: [] });
   });
 
+  it("previews a superseded prompt from matching archived plans without exposing them to current prompts", async () => {
+    const f = await seed();
+    f.assets[1].status = "SUPERSEDED";
+    const copy = JSON.stringify({ units: [{ ...f.unit, title: "同版提示词" }] });
+    const copyPath = f.planPath.replace("v01", "v02");
+    await f.put(`library/${copyPath}`, copy);
+    f.assets.push({ ...f.assets[1], assetId: "COPY", path: copyPath, sha256: sha256(copy) });
+    await f.save();
+    expect(await f.read()).toMatchObject({ state: "UNAVAILABLE", references: [] });
+    f.assets[0].status = "SUPERSEDED";
+    await f.save();
+    const archived = await f.read();
+    expect(archived).toMatchObject({ state: "RESOLVED", historical: true });
+    expect(archived.references.map((ref) => [ref.assetId, ref.resolution])).toEqual([["IMAGE", "RESOLVED"], ["VOICE", "RESOLVED"]]);
+    f.references.pop();
+    await f.save();
+    expect(await f.read()).toMatchObject({ state: "RESOLVED", sourcePlanPath: copyPath });
+    await f.put(`library/${copyPath}`, copy + " ");
+    expect(await f.read()).toMatchObject({ state: "UNAVAILABLE", references: [] });
+  });
+
+  it("blocks conflicting complete historical mappings and rejects cross-episode or rejected plans", async () => {
+    const f = await seed();
+    f.assets[0].status = f.assets[1].status = "SUPERSEDED";
+    const otherPath = f.planPath.replace("v01", "v02");
+    const swapped = f.references.map((ref, i) => ({ ...ref, reference: f.references[1 - i].reference }));
+    const other = JSON.stringify({ units: [{ ...f.unit, referencePlan: { assets: swapped } }] });
+    await f.put(`library/${otherPath}`, other);
+    f.assets.push({ ...f.assets[1], assetId: "OTHER", path: otherPath, sha256: sha256(other) });
+    await f.save();
+    expect(await f.read()).toMatchObject({ state: "CONFLICT", references: [] });
+    f.assets[1].status = "REJECTED";
+    f.assets[4].subject = { episodeId: "EP02" };
+    await f.save();
+    expect(await f.read()).toMatchObject({ state: "UNAVAILABLE", references: [] });
+  });
+
   it("exposes exact formal historical references without falling back to the newer current file", async () => {
     const f = await seed();
     f.assets[2] = { ...f.assets[2], path: f.imagePath.replace("v01", "v02"), sha256: sha256("image-v2"), version: "v02", status: "ACCEPTED", versionHistory: [{ path: f.imagePath, sha256: sha256("image-v1"), version: "v01", status: "SUPERSEDED" }] };

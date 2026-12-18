@@ -606,6 +606,7 @@ export function MarkdownPreview({ source, projectId, assetPath, expanded = false
                 {!currentReferenceResult && <p className="prompt-reference-message" role="status">正在读取引用素材…</p>}
                 {currentReferenceResult?.error && <p className="prompt-reference-message" role="status">{currentReferenceResult.error}</p>}
                 {referencePreview && references.length === 0 && <p className="prompt-reference-message">{referencePreview.reason || "此版本尚未关联引用素材。"}</p>}
+                {referencePreview?.historical && <p className="prompt-reference-message">历史稿 · 下方展示此版本当时引用的素材。</p>}
                 {references.length > 0 && <PromptReferenceStrip references={references} onOpen={openReference} onHover={scheduleHoverPreview} onHoverEnd={clearHoverPreview} />}
               </div>
             )}

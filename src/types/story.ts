@@ -22,6 +22,7 @@ export interface PromptReferencePreview {
   promptSha256?: string;
   unitId?: string;
   sourcePlanPath?: string;
+  historical?: boolean;
   state: "RESOLVED" | "UNAVAILABLE" | "CONFLICT";
   reason?: string;
   references: PromptReferenceItem[];

@@ -7,6 +7,8 @@ description: 剪映 (JianYing) AI自动化剪辑的高级封装 API (JyWrapper)�
 
 Use this skill when the user wants to automate video editing, generate drafts, or manipulate media assets in JianYing Pro.
 
+本仓短剧草稿与铺乐优先遵循[半自动剪映后期与 Spotting 规范](../../../docs/PRODUCTION_SOP_REFERENCE.md#jianying-spotting)，下方通用覆盖与自动修复示例不适用。
+
 Agent execution playbook: [docs/agent-playbook.md](docs/agent-playbook.md)
 Minimal command SOP: [docs/minimal-command-sop.md](docs/minimal-command-sop.md)
 Natural language usage guide: [usage.md](usage.md)
