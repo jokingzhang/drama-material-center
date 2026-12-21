@@ -1,4 +1,4 @@
-import { ArrowRight, BrainCircuit, FolderKanban, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Box, BrainCircuit, FolderKanban, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BrandMark } from "../components/BrandMark";
@@ -145,6 +145,7 @@ export function ProjectsPage() {
       <main className="projects-page">
         <header className="projects-heading">
           <div><h1>所有短剧项目</h1><p>选择一个项目继续整理剧本、图片和视频素材。</p></div>
+          <Link className="secondary-button" style={{ marginLeft: "auto" }} to="/stage3d"><Box size={17} />3D 机位白模台</Link>
           <span>{projects.length} 个项目</span>
         </header>
 

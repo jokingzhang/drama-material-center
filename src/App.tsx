@@ -18,6 +18,7 @@ const StudioOpsStingerStudio = lazy(() => import("./pages/StudioOpsStingerStudio
 const Ep02ThreeStage = lazy(() => import("./pages/Ep02ThreeStage").then((module) => ({ default: module.Ep02ThreeStage })));
 const Ep02MotionPage = lazy(() => import("./pages/Ep02MotionPage").then((module) => ({ default: module.Ep02MotionPage })));
 const Ep04MotionPage = lazy(() => import("./pages/Ep04MotionPage").then((module) => ({ default: module.Ep04MotionPage })));
+const Stage3DPage = lazy(() => import("./pages/Stage3DPage"));
 
 function ProjectRedirect() {
   const { projectId = "" } = useParams();
@@ -28,6 +29,7 @@ export default function App() {
   return (
     <PracticeReferencePlayerProvider><Routes>
       <Route path="/" element={<ProjectsPage />} />
+      <Route path="/stage3d" element={<Suspense fallback={<div className="route-error-page"><p>正在打开 3D 机位白模台…</p></div>}><Stage3DPage /></Suspense>} />
       <Route path="/studio-ops" element={<Suspense fallback={<div className="route-error-page"><p>正在打开运营管家…</p></div>}><StudioOpsPage /></Suspense>}>
         <Route index element={null} />
         <Route path="accounts/:accountId" element={null} />

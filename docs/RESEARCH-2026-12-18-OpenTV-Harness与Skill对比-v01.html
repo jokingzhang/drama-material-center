@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>短剧制作 Harness 与 Skill 深度对比：当前项目 vs OpenTV</title>
+  <style>
+    :root {
+      --bg: #F6F7F9;
+      --surface: #FFFFFF;
+      --surface-2: #EEF1F6;
+      --ink: #11161F;
+      --ink-muted: #4A5568;
+      --border: #D9DFE8;
+      --border-strong: #BFC8D6;
+      --ours: #1B4FD8;
+      --ours-soft: #EBF1FF;
+      --ours-bar: #2457DF;
+      --opentv: #C83E2B;
+      --opentv-soft: #FCEEEB;
+      --opentv-bar: #D44734;
+      --pos: #147852;
+      --pos-soft: #E8F6F0;
+      --neg: #B83728;
+      --neg-soft: #FCECE9;
+      --mid: #6E5409;
+      --mid-soft: #FBF4DF;
+      --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --text-h2: 1.5rem;
+      --text-body: 0.9375rem;
+      --text-sm: 0.8125rem;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --max-w: 1200px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      overflow-x: hidden;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Single-line sticky navigation */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(246, 247, 249, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid transparent;
+      transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
+    }
+
+    .site-header.scrolled {
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom-color: var(--border);
+    }
+
+    .header-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5rem;
+    }
+
+    .brand-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-links::-webkit-scrollbar { display: none; }
+
+    .nav-links a {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--ink-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      padding: 0.25rem 0;
+      border-bottom: 2px solid transparent;
+      transition: color 160ms var(--ease), border-color 160ms var(--ease);
+    }
+
+    .nav-links a:hover,
+    .nav-links a:focus-visible {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
+      outline: none;
+    }
+
+    main {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4.5rem;
+    }
+
+    section {
+      scroll-margin-top: 4.5rem;
+    }
+
+    /* Editorial masthead & live overview (no marketing hero bloat) */
+    .masthead {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+      gap: 2.25rem;
+      align-items: start;
+      padding-bottom: 2.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 0.85rem;
+      font-size: clamp(1.85rem, 3.1vw, 2.55rem);
+      line-height: 1.16;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .verdict-copy {
+      margin: 0 0 1.5rem;
+      font-size: var(--text-body);
+      color: var(--ink-muted);
+      max-width: 62ch;
+    }
+
+    .verdict-copy strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      margin-bottom: 1.25rem;
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .swatch.ours { background: var(--ours); }
+    .swatch.opentv { background: var(--opentv); }
+
+    /* Aggregate dimension bars */
+    .summary-bars {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem 1.35rem;
+      display: grid;
+      gap: 1rem;
+    }
+
+    .dim-row {
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .dim-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      font-size: var(--text-sm);
+    }
+
+    .dim-name {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .dim-nums {
+      display: flex;
+      gap: 0.85rem;
+      font-weight: 700;
+    }
+
+    .num-ours { color: var(--ours); }
+    .num-opentv { color: var(--opentv); }
+
+    .dual-track {
+      display: grid;
+      gap: 5px;
+    }
+
+    .bar-track {
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 360ms var(--ease);
+    }
+    .bar-fill.ours { background: var(--ours-bar); }
+    .bar-fill.opentv { background: var(--opentv-bar); }
+
+    .dim-note {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    /* Interactive radar panel */
+    .radar-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .radar-wrap {
+      width: 100%;
+      max-width: 390px;
+    }
+
+    .radar-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+
+    .radar-axis-label {
+      font-size: 13px;
+      fill: var(--ink-muted);
+      font-weight: 500;
+      cursor: pointer;
+      transition: fill 160ms var(--ease);
+    }
+
+    .radar-axis-label:hover,
+    .radar-axis-label.active {
+      fill: var(--ink);
+      font-weight: 700;
+    }
+
+    .radar-readout {
+      width: 100%;
+      margin-top: 0.85rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      font-size: var(--text-sm);
+      min-height: 2.5rem;
+    }
+
+    .readout-title {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .readout-scores {
+      display: flex;
+      gap: 0.85rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* Section headings */
+    .section-block {
+      padding: 2.75rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-block:last-of-type {
+      border-bottom: none;
+      padding-bottom: 1rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem 2rem;
+      margin-bottom: 1.5rem;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: var(--text-h2);
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      font-weight: 750;
+      color: var(--ink);
+    }
+
+    .section-desc {
+      margin: 0.4rem 0 0;
+      font-size: var(--text-body);
+      color: var(--ink-muted);
+      max-width: 65ch;
+    }
+
+    /* Segmented controls (non-button clusters) */
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-2);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .segmented button {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      padding: 0.42rem 0.9rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease), color 160ms var(--ease);
+      white-space: nowrap;
+    }
+
+    .segmented button[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(17, 22, 31, 0.08);
+    }
+
+    .segmented button:hover:not([aria-selected="true"]) {
+      color: var(--ink);
+    }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .sort-select {
+      font-family: inherit;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.48rem 0.75rem;
+      cursor: pointer;
+    }
+
+    /* 8-stage pipeline stepper */
+    .stage-rail {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 0.45rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .stage-tab {
+      appearance: none;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.7rem 0.65rem;
+      cursor: pointer;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      transition: border-color 160ms var(--ease), background-color 160ms var(--ease), transform 160ms var(--ease);
+    }
+
+    .stage-tab:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .stage-tab[aria-selected="true"] {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #FFFFFF;
+    }
+
+    .stage-num {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    .stage-tab[aria-selected="true"] .stage-num {
+      color: #C7D4EC;
+    }
+
+    .stage-label {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--ink);
+    }
+
+    .stage-tab[aria-selected="true"] .stage-label {
+      color: #FFFFFF;
+    }
+
+    .stage-edge {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      margin-top: 0.15rem;
+    }
+
+    .stage-edge.ours { color: var(--ours); }
+    .stage-edge.opentv { color: var(--opentv); }
+    .stage-edge.split { color: var(--mid); }
+    .stage-tab[aria-selected="true"] .stage-edge { color: #E2E8F0; }
+
+    /* Stage detail panel */
+    .stage-detail {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .stage-detail-head {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem 1.5rem;
+      background: var(--surface);
+    }
+
+    .stage-detail-head h3 {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .stage-goal {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .stage-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .stage-col {
+      padding: 1.35rem 1.5rem;
+    }
+
+    .stage-col + .stage-col {
+      border-left: 1px solid var(--border);
+    }
+
+    .col-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin: 0 0 0.85rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 2px solid var(--border);
+      font-size: var(--text-body);
+      font-weight: 700;
+    }
+
+    .col-heading.ours {
+      color: var(--ours);
+      border-bottom-color: var(--ours);
+    }
+
+    .col-heading.opentv {
+      color: var(--opentv);
+      border-bottom-color: var(--opentv);
+    }
+
+    .stage-list {
+      margin: 0 0 1rem;
+      padding-left: 1.15rem;
+      font-size: var(--text-body);
+      color: var(--ink);
+    }
+
+    .stage-list li {
+      margin-bottom: 0.45rem;
+    }
+
+    .stage-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .tool-line {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      padding-top: 0.7rem;
+      border-top: 1px dashed var(--border);
+    }
+
+    .tool-line code {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      color: var(--ink);
+      background: var(--surface-2);
+      padding: 0.08rem 0.35rem;
+      border-radius: 4px;
+    }
+
+    .stage-verdict-bar {
+      padding: 1rem 1.5rem;
+      background: var(--surface-2);
+      border-top: 1px solid var(--border);
+      font-size: var(--text-body);
+      color: var(--ink);
+    }
+
+    .stage-verdict-bar strong {
+      font-weight: 700;
+    }
+
+    /* Full 8-stage table */
+    .matrix-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--text-sm);
+      min-width: 780px;
+    }
+
+    .data-table th {
+      text-align: left;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--surface-2);
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .data-table td {
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--ink);
+    }
+
+    .data-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .status-cell {
+      display: inline-block;
+      font-size: var(--text-sm);
+      font-weight: 700;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .status-cell.ours { background: var(--ours-soft); color: var(--ours); }
+    .status-cell.opentv { background: var(--opentv-soft); color: var(--opentv); }
+    .status-cell.split { background: var(--mid-soft); color: var(--mid); }
+
+    /* Skill scoreboard */
+    .skill-list {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .skill-item {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .skill-item:last-child {
+      border-bottom: none;
+    }
+
+    .skill-summary {
+      width: 100%;
+      appearance: none;
+      border: none;
+      background: var(--surface);
+      padding: 1.15rem 1.35rem;
+      text-align: left;
+      font-family: inherit;
+      cursor: pointer;
+      display: grid;
+      grid-template-columns: minmax(210px, 1.15fr) minmax(240px, 1.35fr) 88px 28px;
+      align-items: center;
+      gap: 1rem 1.5rem;
+      transition: background-color 160ms var(--ease);
+    }
+
+    .skill-summary:hover {
+      background: #FAFBFD;
+    }
+
+    .skill-title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .skill-name {
+      font-size: var(--text-body);
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .skill-scale-meta {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .skill-bars-col {
+      display: grid;
+      gap: 0.45rem;
+    }
+
+    .mini-bar-row {
+      display: grid;
+      grid-template-columns: 58px 1fr 34px;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: var(--text-sm);
+    }
+
+    .mini-label {
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .mini-score {
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .delta-pill {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      text-align: center;
+      padding: 0.22rem 0.5rem;
+      border-radius: 5px;
+    }
+
+    .delta-pill.pos { background: var(--pos-soft); color: var(--pos); }
+    .delta-pill.neg { background: var(--neg-soft); color: var(--neg); }
+    .delta-pill.tie { background: var(--mid-soft); color: var(--mid); }
+
+    .chevron {
+      width: 20px;
+      height: 20px;
+      color: var(--ink-muted);
+      transition: transform 200ms var(--ease);
+      justify-self: end;
+    }
+
+    .skill-item.open .chevron {
+      transform: rotate(180deg);
+    }
+
+    .skill-body {
+      display: none;
+      padding: 0 1.35rem 1.35rem;
+      background: #FAFBFD;
+      border-top: 1px solid var(--border);
+    }
+
+    .skill-item.open .skill-body {
+      display: block;
+    }
+
+    .skill-compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      padding-top: 1.15rem;
+    }
+
+    .skill-side h4 {
+      margin: 0 0 0.5rem;
+      font-size: var(--text-sm);
+      font-weight: 700;
+    }
+
+    .skill-side.ours h4 { color: var(--ours); }
+    .skill-side.opentv h4 { color: var(--opentv); }
+
+    .skill-side p {
+      margin: 0 0 0.65rem;
+      font-size: var(--text-body);
+      color: var(--ink);
+    }
+
+    .skill-files {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      word-break: break-word;
+    }
+
+    .skill-judge {
+      margin-top: 1rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
+      font-size: var(--text-body);
+      color: var(--ink);
+    }
+
+    .skill-judge strong { font-weight: 700; }
+
+    /* Section 3: Takeaways asymmetric editorial layout */
+    .takeaway-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+      gap: 2.25rem;
+      align-items: start;
+    }
+
+    .adopt-list {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .adopt-item {
+      padding: 1.35rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .adopt-item:last-child {
+      border-bottom: none;
+    }
+
+    .adopt-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      margin-bottom: 0.55rem;
+    }
+
+    .adopt-head h3 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .adopt-priority {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--ours);
+      white-space: nowrap;
+    }
+
+    .adopt-meta {
+      display: grid;
+      gap: 0.45rem;
+      font-size: var(--text-body);
+      color: var(--ink);
+    }
+
+    .adopt-meta p {
+      margin: 0;
+    }
+
+    .adopt-meta .label {
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .adopt-meta .muted {
+      color: var(--ink-muted);
+    }
+
+    .reject-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--opentv);
+      border-radius: var(--radius);
+      padding: 1.35rem 1.45rem;
+    }
+
+    .reject-box h3 {
+      margin: 0 0 0.9rem;
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .reject-item {
+      padding: 0.85rem 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .reject-item:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    .reject-item:last-of-type {
+      padding-bottom: 0;
+    }
+
+    .reject-title {
+      font-size: var(--text-body);
+      font-weight: 700;
+      color: var(--neg);
+      margin: 0 0 0.3rem;
+    }
+
+    .reject-desc {
+      margin: 0;
+      font-size: var(--text-body);
+      color: var(--ink-muted);
+    }
+
+    .site-footer {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 1.5rem 1.5rem 3rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 980px) {
+      .masthead {
+        grid-template-columns: 1fr;
+      }
+      .stage-rail {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .stage-cols,
+      .skill-compare-grid,
+      .takeaway-grid {
+        grid-template-columns: 1fr;
+      }
+      .stage-col + .stage-col {
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+      .skill-summary {
+        grid-template-columns: 1fr auto;
+      }
+      .skill-bars-col {
+        grid-column: 1 / -1;
+      }
+      .delta-pill {
+        justify-self: start;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .header-inner { padding: 0.75rem 1rem; }
+      main { padding: 1.5rem 1rem 3rem; }
+      .stage-rail {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .stage-col, .stage-detail-head, .stage-verdict-bar, .adopt-item, .reject-box {
+        padding-left: 1rem;
+        padding-right: 1rem;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="header-inner">
+      <a class="brand-title" href="#overview">短剧 Harness 深度评测</a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#overview">总览与评分</a>
+        <a href="#pipeline">8 阶段制片流</a>
+        <a href="#skills">10 大 Skill 打分</a>
+        <a href="#takeaways">补短板路线</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Executive Overview -->
+    <section id="overview" class="masthead">
+      <div>
+        <h1>两套短剧制作 Harness 的真实差距：片质深度 vs 自动化闭环</h1>
+        <p class="verdict-copy">
+          通读两套仓库源码与全部 Skill 后，结论很清晰：<strong>当前项目在剧本、导演调度、战斗分镜、角色骨相服化与剪映精剪等「硬片质」环节以 9.3 分显著领先 OpenTV（6.0 分）</strong>，绝不能拿我们的长板去换它的浅层创作模板。OpenTV 真正值得吸收的，是它在<strong>交互式 3D 机位白模、拍后 VLM 自动场记与接镜闭环、一键粗剪看节奏、爆款拉片快启</strong>四个环节的工程化思路，正好补齐我们最耗人工的流程短板。
+        </p>
+
+        <div class="legend-row">
+          <span class="legend-item"><span class="swatch ours"></span>当前项目（drama-material-center · 34 套 Skill）</span>
+          <span class="legend-item"><span class="swatch opentv"></span>OpenTV（nexu-io/opentv · 18 套 Skill + 49 MCP）</span>
+        </div>
+
+        <div class="summary-bars" aria-label="四大维度汇总评分">
+          <div class="dim-row">
+            <div class="dim-head">
+              <span class="dim-name">创作与片质核心（剧本 / 战斗 / 电影分镜 / 角色造型 / 声音精剪）</span>
+              <span class="dim-nums tabular"><span class="num-ours">9.3</span><span class="num-opentv">6.0</span></span>
+            </div>
+            <div class="dual-track">
+              <div class="bar-track"><div class="bar-fill ours" style="width: 93%"></div></div>
+              <div class="bar-track"><div class="bar-fill opentv" style="width: 60%"></div></div>
+            </div>
+            <div class="dim-note">我方一线实战沉淀极深，覆盖多集长剧与 Seedance 15-30s 长单元；OpenTV 创作 Skill 普遍仅 24-66 行。</div>
+          </div>
+
+          <div class="dim-row">
+            <div class="dim-head">
+              <span class="dim-name">空间预演与白模能力（场景空间防越轴 / 3D 白模与运动参考）</span>
+              <span class="dim-nums tabular"><span class="num-ours">8.8</span><span class="num-opentv">8.1</span></span>
+            </div>
+            <div class="dual-track">
+              <div class="bar-track"><div class="bar-fill ours" style="width: 88%"></div></div>
+              <div class="bar-track"><div class="bar-fill opentv" style="width: 81%"></div></div>
+            </div>
+            <div class="dim-note">我方动态表演白模（Metal 60fps）与实拍场景更强；OpenTV 浏览器拖人偶截机位与 Sculta 15ms 静态白模门槛低 10 倍。</div>
+          </div>
+
+          <div class="dim-row">
+            <div class="dim-head">
+              <span class="dim-name">拍后视觉闭环与起盘扩展（视觉审片接镜 / 拉片快启 / 多形态出海）</span>
+              <span class="dim-nums tabular"><span class="num-ours">6.0</span><span class="num-opentv">8.7</span></span>
+            </div>
+            <div class="dual-track">
+              <div class="bar-track"><div class="bar-fill ours" style="width: 60%"></div></div>
+              <div class="bar-track"><div class="bar-fill opentv" style="width: 87%"></div></div>
+            </div>
+            <div class="dim-note">我方最真实的短板区：出片后高度依赖人眼逐条看听接镜，缺一键粗剪试看和轻量拉片改编快启通道。</div>
+          </div>
+
+          <div class="dim-row">
+            <div class="dim-head">
+              <span class="dim-name">10 大短剧能力域综合均分（满分 10.0）</span>
+              <span class="dim-nums tabular"><span class="num-ours">8.20</span><span class="num-opentv">7.23</span></span>
+            </div>
+            <div class="dual-track">
+              <div class="bar-track"><div class="bar-fill ours" style="width: 82%"></div></div>
+              <div class="bar-track"><div class="bar-fill opentv" style="width: 72.3%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="radar-panel" aria-label="10 维能力雷达对比图">
+        <div class="radar-wrap">
+          <svg id="radarSvg" class="radar-svg" viewBox="-55 -5 450 340" role="img" aria-label="当前项目与 OpenTV 十维能力雷达图"></svg>
+        </div>
+        <div class="radar-readout" id="radarReadout">
+          <span class="readout-title">点击或悬停任意维度查看明细</span>
+          <span class="readout-scores tabular">
+            <span class="num-ours">我方 8.20</span>
+            <span class="num-opentv">OpenTV 7.23</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: 8-Stage Drama Production Pipeline -->
+    <section id="pipeline" class="section-block">
+      <div class="section-head">
+        <div>
+          <h2>做短剧全流程对比：两套 Harness 怎么跑完一部剧</h2>
+          <p class="section-desc">按一部短剧从起盘到成片的 8 个真实制片阶段逐一对照，看两套系统在每个环节的具体动作、工具形态与卡点。</p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="流程视图切换">
+          <button type="button" id="viewStepperBtn" role="tab" aria-selected="true">逐阶段对照</button>
+          <button type="button" id="viewMatrixBtn" role="tab" aria-selected="false">8 阶段总表</button>
+        </div>
+      </div>
+
+      <div id="stepperView">
+        <div class="stage-rail" id="stageRail" role="tablist" aria-label="短剧制作八个阶段"></div>
+        <div class="stage-detail" id="stageDetail" role="tabpanel"></div>
+      </div>
+
+      <div id="matrixView" class="matrix-wrap hidden">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>制片阶段</th>
+              <th>当前项目（drama-material-center）</th>
+              <th>OpenTV（nexu-io/opentv）</th>
+              <th>阶段优势方</th>
+              <th>我方真实痛点</th>
+            </tr>
+          </thead>
+          <tbody id="matrixBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 2: 10 Core Skills Breakdown & Scoring -->
+    <section id="skills" class="section-block">
+      <div class="section-head">
+        <div>
+          <h2>10 大核心 Skill 深度拆解与打分</h2>
+          <p class="section-desc">全部评分基于逐一实读两仓 Skill 原文与配套脚本（非标题猜测）。战斗设计与白模预演默认展开，其余点击即可看源码依据。</p>
+        </div>
+        <div class="control-bar">
+          <div class="segmented" id="skillFilter" role="tablist" aria-label="按胜负筛选能力域">
+            <button type="button" data-filter="all" role="tab" aria-selected="true">全部 (10)</button>
+            <button type="button" data-filter="ours" role="tab" aria-selected="false">我方领先 (5)</button>
+            <button type="button" data-filter="split" role="tab" aria-selected="false">强互补 (2)</button>
+            <button type="button" data-filter="gap" role="tab" aria-selected="false">我方短板 (3)</button>
+          </div>
+          <select id="skillSort" class="sort-select" aria-label="排序方式">
+            <option value="order">按制作流程排序</option>
+            <option value="gap_desc">优先看我方短板</option>
+            <option value="lead_desc">优先看我方领先</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="skill-list" id="skillList"></div>
+    </section>
+
+    <!-- Section 3: Actionable Takeaways (Fix Our Real Gaps Only) -->
+    <section id="takeaways" class="section-block">
+      <div class="section-head">
+        <div>
+          <h2>回到我们的短板：真正值得学的 5 件事，与坚决不抄的 4 个坑</h2>
+          <p class="section-desc">不抄 SaaS 工程外壳，只吸收能直接降人工耗时、减少反打返工、加快选片节奏、且不破坏现有红线的流程优化。</p>
+        </div>
+      </div>
+
+      <div class="takeaway-grid">
+        <div class="adopt-list" id="adoptList"></div>
+        <aside class="reject-box" aria-label="坚决不照搬的设计">
+          <h3>明确不该抄的 4 个陷阱</h3>
+          <div class="reject-item">
+            <p class="reject-title">1. 不要把多集项目改造成无限画布 DAG</p>
+            <p class="reject-desc">画布适合单集 60 秒以内的快出和 A/B 试模型；一旦进入 10-30 集连载、多场次多造型多版本，画布节点会迅速失控。我们现有的自包含目录、稳定业务主键与双索引更稳。</p>
+          </div>
+          <div class="reject-item">
+            <p class="reject-title">2. 绝不照搬它的战斗、分镜与选角 Skill</p>
+            <p class="reject-desc">源码实测 OpenTV 的战斗 Skill 仅 33 行、选角 31 行、电影分镜 66 行，停留在基础教科书阶段。拿去替换我们沉淀的 Seedance 战斗五流派、四阶导演切片和骨相选脸会直接倒退。</p>
+          </div>
+          <div class="reject-item">
+            <p class="reject-title">3. 不抄全局 consistencyLock 与默认首帧 I2V</p>
+            <p class="reject-desc">OpenTV 的 consistencyLock 会把锁定角色一股脑塞进所有下游节点，多人物分场戏极易串人；默认每镜先画首帧再 5 秒 I2V 也不适合我们 Seedance 15-30s 连续长表演路线。</p>
+          </div>
+          <div class="reject-item">
+            <p class="reject-title">4. 不抄全自动改词、60 秒硬顶与重型底座</p>
+            <p class="reject-desc">OpenTV 偏一键自动改写，允许系统自动删词凑秒数和自动换片。我们做精品短剧必须死守逐字台词零擅改和人工终审权，也没必要背上 631 模型网关与 Electron 桌面端维护包袱。</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>核查依据：drama-material-center（commit ce28525，34 个 Skill）对比 opentv（commit df23bbd9，18 个 Skill 与服务端引擎）</span>
+    <span>调研日期：2026-12-18 · 离线单页 HTML，无需联网</span>
+  </footer>
+
+  <script>
+    const STAGES = [
+      {
+        id: 1,
+        short: "起盘与拉片",
+        title: "阶段 1：创意起盘、选题与拉片改编",
+        goal: "把模糊想法或爆款参考片，拆成可落地的故事骨架与题材方向。",
+        edge: "opentv",
+        edgeText: "快启改编 OpenTV 更顺",
+        ours: [
+          "原创起盘极强：script-writer 结合 9 大经典编剧库、契诃夫与小津方法，支持全季多集世界观与人物弧光规划。",
+          "爆款调研有 ai-video-weekly-radar（周度雷达）与 film-study-masterclass（双源拉片大师课），偏向深度教学拆解。",
+          "缺少一条「贴入爆款参考视频，半小时内自动抽帧拆因果链并直接出 3 套保核换壳改编案」的轻量快启通道。"
+        ],
+        oursTools: "script-writer / sw-* / film-study-masterclass / ai-video-weekly-radar",
+        opentv: [
+          "内置独立 /remake 改编流与 opentv-drama-adaptation：支持贴抖音、B 站、YouTube、小红书链接或本地 MP4。",
+          "FFmpeg 自动算动作峰值三联抽帧 + macOS 原生 Vision 做字幕 OCR 与跨镜人脸聚类，快速还原原片因果链。",
+          "一次生成 3 套差异化「保核换壳」提案，支持同一原片 1 对 N 派生多个改编草稿，但只覆盖 60 秒以内单集。"
+        ],
+        opentvTools: "opentv-drama-adaptation / server/remake/action-evidence.ts / face-detect.ts / caption-evidence.ts",
+        verdict: "原创多集精品剧我方完胜；但做爆款测题材、快速拉片改编起盘时，OpenTV 的自动取证与换壳起盘明显更高效。"
+      },
+      {
+        id: 2,
+        short: "剧本与台词",
+        title: "阶段 2：剧本正文、逐字台词锁定与时长测算",
+        goal: "定死人物动机、口语化台词、跨集连续性与实际演读时长。",
+        edge: "ours",
+        edgeText: "剧作与合同我方完胜",
+        ours: [
+          "反翻译腔、反捧杀五维审稿、抖音节奏与传统剧作深度结合，支持多集大纲重构与跨集道具/知情连续性核查。",
+          "固定顺序「确认剧本 → 确认台词 → 设计分镜」，通过 contract.dialogue + dialogue_gate.py 死锁逐字正文、说话人与顺序。",
+          "具备离线围读脚本 table_read（可用 SAMI 语音按原速 PCM 实测净对白秒数）和全季连续性审计 continuity_check。"
+        ],
+        oursTools: "script-writer / dialogue_gate.py / scripts/table_read/ / scripts/continuity_check/",
+        opentv: [
+          "编剧 SOP 仅 19 行，克制清晰，且由后端代码与 Agent 共同加载为单一事实源，无规则漂移。",
+          "强项在于和视频模型真实秒数实时绑定：按中英字速算 speechSec 提前标出超长台词镜头（overrunShots）。",
+          "换模型重排分镜时（replan.ts）锁定逐字台词 transcript 做字节校验；审稿（script-review.ts）要求逐字引原文证据。"
+        ],
+        opentvTools: "references/screenwriting-sop.md / shared/adapt-timing.ts / server/remake/replan.ts / script-review.ts",
+        verdict: "剧本写作深度、多集管理与台词保护我方大幅领先；OpenTV 的「按模型秒数档位提前预警台词超载 + 换模型无损重排校验」值得顺手吸纳。"
+      },
+      {
+        id: 3,
+        short: "选角与造型",
+        title: "阶段 3：人物选角、骨相服化与固定音色",
+        goal: "捏出不撞脸、跨镜头稳定且音画贴合的固定角色资产。",
+        edge: "ours",
+        edgeText: "精细度我方降维领先",
+        ours: [
+          "「脸·体·衣·卡」完整解耦：character-face-casting 含 48 类全年龄/多区域骨相词库、4 图拆维融合与 7 套实拍光影压测。",
+          "character-wardrobe-styling 结合本地 80 衣装 + 34 发型图鉴与遮脸试装，定稿展开 3:4 V2 四宫格（右下小脸柔焦防跑脸）。",
+          "一切发声角色（含笑、哭、吼等非台词人声）强制绑定 LibTV 固定音色，资产自包含且写入双 JSON 索引。"
+        ],
+        oursTools: "character-face-casting / character-wardrobe-styling / character-visual-designer / ruic-character-reference",
+        opentv: [
+          "character-casting-turnaround 仅 31 行：为角色定 3 个视觉锚点 → 灰底三视图 → 分配 Gemini/Qwen TTS 音色 ID。",
+          "优势是 opentv_extract_entities 可从剧本一键自动抽齐角色实体、批量建出三视图节点并挂入画布。",
+          "consistencyLock 采用全画布粗粒度注入，把所有锁定角色塞给下游节点，多人分场戏容易误带无关人物入画。"
+        ],
+        opentvTools: "character-casting-turnaround / opentv_extract_entities / canvas.consistencyLock",
+        verdict: "人物颜质、防撞脸与多视图防穿帮我方全面领先，唯一可借用的是「从剧本自动建角色清单草稿」的顺手体验。"
+      },
+      {
+        id: 4,
+        short: "空间与白模",
+        title: "阶段 4：场景空间设计、机位规划与 3D 白模预演",
+        goal: "开拍前锁死建筑格局、反打朝向、人物走位遮挡与焦段透视。",
+        edge: "split",
+        edgeText: "动态我方强 · 交互它快",
+        ours: [
+          "scene-spatial-design 两条路：现代写实用真实实拍照片驱动 + 1.5m 平视直线投影小步精修；复杂空间先出俯视布局图停靠确认，再派生 16:9 全视角机位图并做左右镜像一票否决核验。",
+          "metal-previs 用本机 Apple Metal 渲染 L1 球柱 / L2 轮廓 60fps 动态白模视频与逐帧播放器，复杂动作和多人合围预演极强；另有 pixel-previs 24 种运镜快速验证发现顺序。",
+          "真实痛点：metal-previs 写场景代码较重，只适合 L3 难戏；而 L2 常规反打戏靠纯图生图猜反打视角，仍经常左右镜像出错返工。"
+        ],
+        oursTools: "scene-spatial-design / metal-previs / pixel-previs",
+        opentv: [
+          "提供两套极低门槛的静态空间白模工具：一是纯 Rust 的 Sculta 代码建模（15ms 零 GPU 出水密 .glb + 自动出六视角白模图，再图生图重绘成写实场景，几何零穿帮）。",
+          "二是画布内嵌交互式「3D 导演台」（stage3d）：直接在网页里拖放 1-8 个 1.7m 人偶站位，实时旋转相机、调焦段与高低机位，点一下「截机位 + 连线生视频」。",
+          "短板：仅停留在静态单帧机位构图，无法预演复杂连续动作、肢体受力与动态时间轴。"
+        ],
+        opentvTools: "opentv-3d-sculta / server/media/sculta.ts / stage3d 交互导演台",
+        verdict: "最值得互补的阶段！我方解决 L3 动态表演，OpenTV 的「网页拖人偶截机位 + 极速白模锁反打几何」正好补齐我方 L2 反打场景镜像易翻车的中间层空白。"
+      },
+      {
+        id: 5,
+        short: "分镜与战斗",
+        title: "阶段 5：视听语言、电影分镜与战斗动作编排",
+        goal: "把剧本拍活，告别站桩大头贴 PPT，让文戏有调度、打戏有力学与压迫感。",
+        edge: "ours",
+        edgeText: "导演与战斗我方碾压",
+        ours: [
+          "ai-director 四阶强制切片：先定风格档位与权力几何 → 交付双栏《分镜预览》停靠网页审查 → 资产反校 → 四字段单层提示词 + check-storyboard-cinema.py 14 项反 PPT/反碎切机检。",
+          "战斗设计有 R1/R2/R3 三档路由 + seedance-epic-combat（基于 6 部 LibTV 顶流战斗画布 140+ 节点提炼的 5 大实战流派：FPV 精准升格、巨兽因果 0.5s 四连特写、多人混战空间切割与流体风场、道具连续性基线、厘米尺度与溢色）。",
+          "主动运用 8-30s 一镜到底长单元与精准短镜组合，兼顾防跨镜穿帮与节奏张力。"
+        ],
+        oursTools: "ai-director (S1-S4) / seedance-epic-combat / check-storyboard-cinema.py / director-knowledge-base",
+        opentv: [
+          "action-choreography-director 仅 33 行，只写了 180 度轴线、起势/打击/收势三拍和首尾帧连 FLUX 3/HappyWan，无任何大场面、多人混战或模型怪癖对抗经验。",
+          "cinematic-shot-designer（66 行）与 storyboard-script-breakdown（49 行）停留在基础焦段表、5 秒单运镜与字速核算层面。",
+          "唯一优雅的工程技巧是 shot-continuity.ts 的 cutToNext 结构化字段：把接镜细节抽成元数据，编译时自动双向写入前镜尾与后镜首。"
+        ],
+        opentvTools: "action-choreography-director / cinematic-shot-designer / storyboard-script-breakdown / shot-continuity.ts",
+        verdict: "创作含金量差距最大的环节。我方在电影感调度与战斗设计上领先整整一个代差，只需顺手借用 cutToNext 的结构化双端编译思路。"
+      },
+      {
+        id: 6,
+        short: "生成与调度",
+        title: "阶段 6：资产绑定、模型路由与视频生成执行",
+        goal: "把分镜零误差送到最合适的模型，控制预算、防穿帮、防重复扣费。",
+        edge: "split",
+        edgeText: "门禁我方严 · 路由它活",
+        ours: [
+          "本地优先闭环极稳：check-episode-local.py 全检占位符、资产哈希与多视角冲突，网页回读全 RESOLVED，再经 video-format-gate.py 锁画幅、锁台词调用 LibTV。",
+          "沉淀了 480p 4s 低成本先验开头再升 720p/1080p 长镜、默认禁关键帧、四类素材当场对齐等一线经验。",
+          "短板：单通道强绑定 LibTV，缺乏低价模型跑过场与旗舰跑重场戏的分层混搭，且缺少单节点多版本（takeHistory）直观对比切换。"
+        ],
+        oursTools: "video-format-gate.py / check-episode-local.py / libtv-cli / PRODUCTION_SOP.md",
+        opentv: [
+          "多厂商 631+ 模型网关，按 budget-10x / standard / flagship 分层混搭，并把每个模型的真实允许时长、参考图上限实时接入运行前校验。",
+          "每次重跑自动沉淀 takeHistory（v1/v2），支持同镜 A/B 双模型并行对比、内容 SHA-256 指纹自动复用跳过与下游脏状态自动传播。",
+          "短板：默认倾向首帧图驱动的 5 秒短镜，对 15-30s 多参考直出长镜的精细控制与四类资产强对齐不如我方严格。"
+        ],
+        opentvTools: "server/workflows/executor.ts / run-review.ts / shared/model-presets.ts / node-validation.ts",
+        verdict: "我方强在单平台精控与防错门禁；OpenTV 强在多模型成本分层、takeHistory 版本回溯与内容指纹免重跑。"
+      },
+      {
+        id: 7,
+        short: "审片与接镜",
+        title: "阶段 7：拍后看片验收、跨镜连续性与局部返修",
+        goal: "快速抓出错脸、错词、动作断裂与道具穿帮，用最小成本定点返修。",
+        edge: "opentv",
+        edgeText: "自动初筛 OpenTV 更省人",
+        ours: [
+          "返修技法极成熟：接镜窗口三段连看、三级判定（HARD_REJECT / PASS_WITH_NOTES / OPTIONAL_POLISH）、4s 极简补丁、局部重绘、干声 A-B-A 拼接、跨版借词与同音强字纠音。",
+          "最大效率瓶颈：视频生成出来后 100% 靠人眼逐条完整看听并手工记偏差；前一段实拍出现动作偏离时，下一段提示词不会自动获知真实尾态。"
+        ],
+        oursTools: "PRODUCTION_SOP.md 第 6-7 节 / 人工完整看听与接镜窗口",
+        opentv: [
+          "建立了一套三段式 VLM 自动看片闭环：生视频前相邻首帧批量场记拦截（keyframe-review.ts）；每段拍完自动看实片写 160 字客观收尾状态动态喂给下镜（take-observer.ts）。",
+          "全片拼接后自动跑 Video-VLM 审片（reviewFilm），直接报出硬伤秒数与镜号，过滤审美噪音。",
+          "支持离画布影子补拍（retake.ts）：在临时目录补拍重拼，二次全片审片通过才晋升，否则静默保留旧版。"
+        ],
+        opentvTools: "keyframe-review.ts / take-observer.ts / production-review.ts / retake.ts",
+        verdict: "我方最痛的效率短板！把 OpenTV 的「实拍尾态文字场记（不传尾帧像素）+ 接镜窗口自动初筛」接进来，能省掉大量人肉排雷精力。"
+      },
+      {
+        id: 8,
+        short: "声音与成片",
+        title: "阶段 8：声音设计、精剪混音与成片交付",
+        goal: "把合格分镜剪成节奏紧凑、声画扎实、抗平台压缩的成片。",
+        edge: "ours",
+        edgeText: "精品交付我方强 · 粗剪它快",
+        ours: [
+          "sound-music-director 明确干声硬锁、微观纯干声到宏观落乐的声场落差、L/J-cut 跨镜声桥与音源版权核验。",
+          "jianying-skydive 直接实机操作剪映精剪、逐帧对切点与人像分区轻修肤，配套本机超分、2K HEVC Rec.709 抗二压导出与正式成片七件套验收。",
+          "痛点：选片看整集连贯节奏时，缺少一键在素材中心网页直接拼出带字幕粗剪样片并秒切候选版本的能力。"
+        ],
+        oursTools: "sound-music-director / jianying-skydive / jianying-editor / video-super-resolution",
+        opentv: [
+          "editor 节点一键调本地 FFmpeg 归一化画幅、多轨混音（BGM 自动压低 0.25）并烧录 SRT 硬字幕，几秒出可播 final.mp4 看整集节奏。",
+          "自带多语种出海工作流：同一分镜画布切换英/日/韩/西语 TTS 与 veed/lipsync 口型同步，快速铺海外短剧平台。",
+          "短板：FFmpeg 线性拼接无法替代剪映的精细节奏微调、动作切点帧级打磨与画面分区精修。"
+        ],
+        opentvTools: "server/media/ffmpeg.ts / opentv_stitch_video / veed/lipsync",
+        verdict: "精品成片与剪映精剪我方完胜；但 OpenTV 的「一键 FFmpeg 粗剪样片看节奏」非常适合做成我方进剪映之前的选片前置工具。"
+      }
+    ];
+
+    const SKILLS = [
+      {
+        id: "script",
+        order: 1,
+        category: "ours",
+        name: "剧本创作与剧作深度",
+        oursScore: 9.3,
+        opentvScore: 5.5,
+        scaleMeta: "我方 13 套编剧 Skill（约 4,400 行） vs OpenTV 2 份文档（50 行）",
+        oursSummary: "script-writer + 9 大经典剧作模块（sw-*）+ 契诃夫/小津专库 + 反捧杀五维审稿 + 离线围读测速（table_read）+ 全季连续性审计（continuity_check），完整支撑多集长线叙事与逐字台词合同锁。",
+        oursFiles: "script-writer / sw-* / chekhov-dramaturgy / ozu-screenplay-style / scripts/table_read / scripts/continuity_check",
+        opentvSummary: "screenwriting-sop.md（19 行）精炼克制，加上 short-drama-hook-rewriter（31 行，前 3 秒钩子与结尾悬念模板）。更适合 60 秒单集快餐改编，无多集弧光与深层人物冲突方法论。",
+        opentvFiles: "skills/opentv-drama-adaptation/references/screenwriting-sop.md / skills/short-drama-hook-rewriter/SKILL.md",
+        judge: "差距悬殊。我方已构成完整长短剧编剧学院级体系；OpenTV 唯一亮点是 SOP 极短且与代码共用，加上模型秒数联动的台词超载预警。",
+        defaultOpen: false
+      },
+      {
+        id: "combat",
+        order: 2,
+        category: "ours",
+        name: "战斗与动作分镜设计",
+        oursScore: 9.4,
+        opentvScore: 4.8,
+        scaleMeta: "我方 4 份战斗实战专档 + seedance-epic-combat（6 部顶流画布实证） vs OpenTV 1 份（33 行）",
+        oursSummary: "按强度先分 R1 写实克制 / R2 商业高燃 / R3 玄幻大招，大场面直接挂载 seedance-epic-combat（基于《命环》《山君》《弥寿计划》等 6 部 LibTV 顶流画布 140+ 实测节点提炼）。涵盖 5 大实战流派：打破静帧摆拍咒、FPV 贴身穿梭与 1 秒爆点精准升格、巨兽蓄势因果与 0.5s 四连局部快剪、5 人以上混战空间切割与流体风场、显式道具连续性基线、厘米尺度锁与环境色溢色。",
+        oursFiles: "ai-director/references/combat/combat-router.md / r1-real-combat.md / r2-r3-stylized-combat.md / seedance-epic-combat/SKILL.md",
+        opentvSummary: "action-choreography-director/SKILL.md 全文仅 33 行：只列出 180 度轴线、起势/打击/收势三拍、首尾帧连 FLUX 3 或 HappyWan I2V、每招配一条 ElevenLabs SFX。没有针对 AI 战斗糊脸、多人互穿、特效像细激光线、静帧僵硬或长单元连贯调度的任何实战解法。",
+        opentvFiles: "skills/action-choreography-director/SKILL.md",
+        judge: "降维打击（+4.6 分）。战斗设计是我方最硬的护城河之一，OpenTV 的动作 Skill 仅相当于刚入门的提示词备忘录，完全没有可抄之处。",
+        defaultOpen: true
+      },
+      {
+        id: "directing",
+        order: 3,
+        category: "ours",
+        name: "电影级分镜与反 PPT 调度",
+        oursScore: 9.2,
+        opentvScore: 6.2,
+        scaleMeta: "我方 ai-director 26 份（2,321 行）+ 14 项反 PPT 机检 vs OpenTV 3 份（140 行）",
+        oursSummary: "强制四阶切片流水线（S1 导演决策与三档风格 → S2 空间排演与双栏网页预览停靠 → S3 四类资产反校 → S4 四字段单层提示词）。兼具 8-30s 一镜到底五件套与反碎切双向底线，配套 check-storyboard-cinema.py 自动抓静态站桩、内部策划词泄漏、画外人名泄漏等 14 类病灶。",
+        oursFiles: "ai-director/SKILL.md / references/stage1-4 / scripts/check-storyboard-cinema.py / director-knowledge-base/",
+        opentvSummary: "cinematic-shot-designer（66 行）提供常见焦段表与单镜单运镜提醒；storyboard-script-breakdown（49 行）强调三表拆解与分幕总时长验算；director-sop.md（25 行）写清了连续表演和多人正脸防口型漂移。工程亮点是 cutToNext 接镜字段编译期双端注入。",
+        opentvFiles: "skills/cinematic-shot-designer/ / skills/storyboard-script-breakdown/ / references/director-sop.md / server/remake/shot-continuity.ts",
+        judge: "我方视听语言与防 PPT 机检遥遥领先；但 OpenTV 的 director-sop（仅 25 行）与 cutToNext 结构化接镜编译，在「规则精炼度」上给了我们很好的瘦身参照。",
+        defaultOpen: false
+      },
+      {
+        id: "casting",
+        order: 4,
+        category: "ours",
+        name: "角色选角、骨相与服化造型",
+        oursScore: 9.5,
+        opentvScore: 5.8,
+        scaleMeta: "我方 4 套专精 Skill（530 行+双图鉴+选脸工具） vs OpenTV 1 份（31 行）",
+        oursSummary: "完整「脸·体·衣·卡」解耦体系：48 类全年龄/多区域骨相词库、4 图拆维融合锁脸、7 套电影光影压测、本地 80 衣装 + 34 发型图鉴与遮脸试装防串脸，最终展开 3:4 2K V2 防穿帮四宫格（右下全身小脸柔焦防视频跑脸）。配角另走极速 2 步全身定妆展卡。",
+        oursFiles: "character-face-casting / character-wardrobe-styling / character-visual-designer / ruic-character-reference",
+        opentvSummary: "character-casting-turnaround 全文仅 31 行：要求给主角定 3 个辨识特征，在浅灰棚拍底出 16:9 或 4:3 三视图并绑 TTS 音色。优势仅在于能通过 MCP 自动提取实体建节点，但全画布 consistencyLock 容易在分场戏污染画面。",
+        opentvFiles: "skills/character-casting-turnaround/SKILL.md / server/projects/entities.ts",
+        judge: "我方工业级美术工艺远胜 OpenTV，无须改动我方选脸和四宫格标准，仅可借鉴「剧本到角色建档清单」的自动化快捷入口。",
+        defaultOpen: false
+      },
+      {
+        id: "spatial",
+        order: 5,
+        category: "split",
+        name: "场景空间设计与防越轴",
+        oursScore: 8.8,
+        opentvScore: 8.0,
+        scaleMeta: "我方 scene-spatial-design（235 行实拍/俯视双轨） vs OpenTV Sculta 3D 建模（91 行+Rust 引擎）",
+        oursSummary: "现代写实用真实照片驱动 + 1.5m 平视 24/35mm 直线投影 + 小步净空去人，彻底去掉 AI 装修效果图塑料味；复杂空间先出俯视布局图停靠确认（且硬禁喂视频），再按剧本推导出全套 16:9 分视角机位图并做左右镜像一票否决核验。",
+        oursFiles: "scene-spatial-design/SKILL.md / references/scene-prompt-templates.md",
+        opentvSummary: "opentv-3d-sculta 用纯 Rust 的 Sculta-Pipe 代码在 15ms 内零 GPU 建出水密 3D 建筑/道具白模（6 类语义材质），直接渲出 front / back / left / right / top / iso / quad 严格几何对齐的多视角图，再交给图生图重绘成写实或动漫场景。",
+        opentvFiles: "skills/opentv-3d-sculta/SKILL.md / server/media/sculta.ts",
+        judge: "极强的互补组合！我方写实材质与生活感更强，但纯 2D 图生图派生反打视角经常出现左右镜像错位；用极简 3D 白模先把几何透视锁死再图生图上色，能直接消灭反打返工。",
+        defaultOpen: false
+      },
+      {
+        id: "previs",
+        order: 6,
+        category: "split",
+        name: "白模预演与运动参考",
+        oursScore: 8.7,
+        opentvScore: 8.2,
+        scaleMeta: "我方 metal-previs + pixel-previs（415 行+Metal/JS 渲染器） vs OpenTV stage3d 交互导演台 + Sculta",
+        oursSummary: "metal-previs 用本机 Apple Metal 渲染 L1 极简球柱（纯空间、路径、遮挡、运镜）与 L2 轮廓（近身交锋、重心受力）两套 60fps 动态视频，输出无水印无字幕干净 MP4 供视频模型作运动参考，并带逐帧慢放本地播放器；pixel-previs 另提供 24 种经典运镜快速验证遮挡与发现顺序。短板是新建场景要写 scene.h 与 timeline.json，L2 普通对白戏用起来偏重。",
+        oursFiles: "metal-previs/SKILL.md / metal-previs/scripts/metal_previs.py / pixel-previs/SKILL.md",
+        opentvSummary: "OpenTV 把 3D 预演直接做成了画布上的「3D 导演台」（stage3d 节点）：导演在浏览器里直接拖放 1-8 个 1.7m 占位人偶站位、鼠标旋转相机角度、拉焦段和画幅、切换打光，点一下「截机位 + 连线生视频」瞬间产出构图参考图。短板是只管单帧静态站位构图，无法做连续动作动力学与多拍运动参考视频。",
+        opentvFiles: "web/src/utils/stage3dActors.ts / tests/stage3d-actors.test.ts / skills/opentv-3d-sculta/SKILL.md",
+        judge: "各治一病，强烈建议互补！L3 复杂动作与多人走位继续用我方 metal-previs；但 L2 常规对话/反打构图，非常值得借鉴 OpenTV 在素材中心网页加一个轻量 3D 拖人偶截机位台，把预演门槛降 10 倍。",
+        defaultOpen: true
+      },
+      {
+        id: "remake",
+        order: 7,
+        category: "gap",
+        name: "爆款拉片与快速改编起盘",
+        oursScore: 7.2,
+        opentvScore: 8.9,
+        scaleMeta: "我方重教学深度拉片（386 行） vs OpenTV 全自动拉片改编引擎（25 个服务端模块）",
+        oursSummary: "film-study-masterclass 能结合成片与原画布做出极高质量的拉片大师课视频，ai-video-weekly-radar 负责每周选题调研；但缺少面向「快速生产」的一键拉片拆因果链、出改编提案并直接接入编剧流程的轻工具。",
+        oursFiles: "film-study-masterclass/SKILL.md / ai-video-weekly-radar/SKILL.md",
+        opentvSummary: "把拉片做成了完整引擎：输入链接自动下载 → FFmpeg 抗闪白动作峰值三联抽帧（过滤硬切噪点，专抓持续动作高峰）→ macOS 原生 Vision 零依赖做中英字幕 OCR 与跨镜人脸聚类 → 严防脑补的因果链拆解 → 一次给 3 套保核换壳方向并支持 1 对 N 多版本草稿。",
+        opentvFiles: "skills/opentv-drama-adaptation/ / server/remake/action-evidence.ts / face-detect.ts / caption-evidence.ts / adapt.ts",
+        judge: "我方真实短板之一（-1.7 分）。即使坚持精品原创，把它的「动作峰值三联抽帧 + macOS 原生 Vision 字幕/人脸取证」抽成轻脚本，对我们做拉片课、每周爆款雷达和快速测新题材都能立刻提速。",
+        defaultOpen: false
+      },
+      {
+        id: "verticals",
+        order: 8,
+        category: "gap",
+        name: "漫剧、商业短片与多语出海",
+        oursScore: 4.0,
+        opentvScore: 8.3,
+        scaleMeta: "我方聚焦真人短剧与教程（几乎无漫剧/出海包） vs OpenTV 6 套垂直业务 Skill + LipSync 出海链",
+        oursSummary: "当前几乎全部火力集中在真人/电影感短剧与自媒体教学视频，在二次元/国风动态漫保线稿防写实漂移、15 秒带货/产品棚拍、音乐 MV 卡点、以及一剧多语配音口型同步出海上基本空白。",
+        oursFiles: "creator-tutorial-video/SKILL.md（主要覆盖自媒体教学视频）",
+        opentvSummary: "覆盖面极广：opentv-comic-drama、anime-keyframe-motion-director（草图 0.003 美元试构图 + 放大保线稿 + 2.5D 动态）、commerce-ugc-15s-ad、product-hero-commercial、music-mv-beat-storyboard、game-pv-trailer-builder，并打通同一画布切英/日/韩/西语 TTS + veed/lipsync 出海变现。",
+        opentvFiles: "skills/opentv-comic-drama/ / anime-keyframe-motion-director/ / commerce-ugc-15s-ad/ / music-mv-beat-storyboard/",
+        judge: "业务形态短板（-4.3 分）。目前专注真人精品短剧时无需分散精力，但若未来切入漫剧赛道或把已做好的短剧翻成英文/日文版出海变现，OpenTV 的低成本路由与口型同步链路可以直接当样板。",
+        defaultOpen: false
+      },
+      {
+        id: "review",
+        order: 9,
+        category: "gap",
+        name: "拍后视觉审片与跨镜连续性",
+        oursScore: 6.8,
+        opentvScore: 9.0,
+        scaleMeta: "我方静态文本/绑定机检极强，拍后视频全靠人眼 vs OpenTV 3 层 VLM 自动看片闭环",
+        oursSummary: "生成前门禁（画幅锁、台词锁、本地绑定、电影感 14 项）已做到行业顶尖，拍后也有很好的接镜窗口与三级验收方法论；但视频一旦生成出来，检查穿帮、找接点偏差、写下镜衔接提示仍 100% 依赖人工逐条看听。",
+        oursFiles: "PRODUCTION_SOP.md 第 6-7 节 / scripts/check-episode-local.py / scripts/video-format-gate.py",
+        opentvSummary: "把拍后看片做成了三道自动闭环：① 首帧相邻对 VLM 场记初筛（keyframe-review.ts）；② 每段视频拍完自动看实片写 160 字客观尾态注入下一段（take-observer.ts，带防提示词注入清洗）；③ 全片拼接后 VLM 定位硬伤秒数（reviewFilm）+ 离画布影子补拍复审达标才替换（retake.ts）。",
+        opentvFiles: "server/remake/keyframe-review.ts / take-observer.ts / production-review.ts / retake.ts",
+        judge: "最卡我们产能的核心短板（-2.2 分）！我们绝不放弃人工终审，但引入「实拍尾态文字场记 + 接镜窗口自动初筛」作为导演助理，可以立刻把人从重复排查废片中解放出来。",
+        defaultOpen: false
+      },
+      {
+        id: "post",
+        order: 10,
+        category: "ours",
+        name: "声音设计与成片后期精剪",
+        oursScore: 9.1,
+        opentvScore: 7.6,
+        scaleMeta: "我方 sound-music-director + 剪映实机精剪 + 本地超分 + 抗二压基线 vs OpenTV FFmpeg 一键合成",
+        oursSummary: "sound-music-director 沉淀了干声硬锁、声场动态落差、A-B-A 拼接与跨版借词；jianying-skydive 直接操控剪映专业版逐帧精剪与人像分区修肤；搭配本机超分与 2K HEVC Rec.709 抗二压规范，成片质感高出一截。",
+        oursFiles: "sound-music-director / jianying-skydive / jianying-editor / video-super-resolution / PRODUCTION_SOP.md §7",
+        opentvSummary: "editor 节点调用本地 FFmpeg 一键归一化分辨率、多轨混音（自动压低 BGM）并烧录 SRT 硬字幕，几秒内出可播样片；配合节点 takeHistory，看整集节奏和试换版本非常轻快，但不支持帧级精剪与分区调色。",
+        opentvFiles: "server/media/ffmpeg.ts / opentv_stitch_video",
+        judge: "精品成片能力我方领先；但 OpenTV 在「进精剪前 10 秒看整集粗剪节奏」上极爽，很适合补进我们的素材中心分集页。",
+        defaultOpen: false
+      }
+    ];
+
+    const ADOPTIONS = [
+      {
+        priority: "第 1 顺位 · 补 L2 空间反打短板",
+        title: "在素材中心加一个轻量「3D 交互机位台 / 静态空间白模」",
+        gap: "当前 metal-previs 适合 L3 复杂动态动作，但写代码门槛高；L2 常规对白/反打戏靠纯图生图猜反打透视，经常左右镜像出错返工。",
+        learn: "借鉴 OpenTV 的 stage3d 交互导演台（拖 1-8 个简单人偶 + 墙门方块、自由转机位调焦段、一键截构图底图）或 Sculta 15ms 纯代码出多视角白模图。",
+        fit: "直接作为素材中心的一个小工具页，导出的干净白模视角图作为 scene-spatial-design 的图生图几何底图，继续用 Seedream / Lib Image 上实拍材质；完全保留 16:9 机位图与俯视图不喂视频红线。"
+      },
+      {
+        priority: "第 2 顺位 · 补拍后看片与接镜效率短板",
+        title: "新增「实拍尾态文字场记 + 接镜窗口自动初筛」脚本",
+        gap: "我们默认禁尾帧图（为了防僵死穿帮），导致 U01 实拍动作一旦和剧本略有偏差，写或跑 U02 时不知道真实收尾；且返修时全靠人肉逐条翻看原片。",
+        learn: "借鉴 take-observer.ts 与 production-review.ts：U0N 生成完后，用 FFmpeg 压轻量审片片段给 VLM 看，自动提炼 160 字以内客观尾态事实（站位、姿势、视线、手持道具、动作方向）落盘到生产记录，写 U0(N+1) 时自动回显校对；返修时自动拼「上段尾 + 本段候选 + 下段头」做硬伤初筛。",
+        fit: "只传客观文字事实、绝不把尾帧图喂给视频模型；VLM 只做初筛标疑，不自动替换选片，完美守住「默认禁关键帧」和「人工终审」两条底线。"
+      },
+      {
+        priority: "第 3 顺位 · 补粗剪选片节奏预览短板",
+        title: "分集页增加「一键 FFmpeg 粗剪预览 + 单元多版本（v1/v2）秒切」",
+        gap: "现在每单元抽了多版候选视频，想看整集连起来的节奏、切点顺不顺、字幕压不压脸，还得先导进剪映手动拼轨，选片反馈周期长。",
+        learn: "借鉴 OpenTV 的 takeHistory 多版本保留与 editor 节点一键 FFmpeg 合成带临时字幕样片，在网页里点选某单元 v1/v2 后几秒内就能重新拼出连贯粗剪预览。",
+        fit: "直接读取我们现有的 asset-bindings.v1.json 候选视频与 contract.dialogue 台词合同生成临时粗剪预览，定好全部选片后再交给 jianying-skydive 进剪映做精剪，让剪映回归精剪而非选片工具。"
+      },
+      {
+        priority: "第 4 顺位 · 补爆款拉片快启与分层成本短板",
+        title: "封装「动作峰值三联抽帧 + macOS Vision 取证」与「模型能力分层」",
+        gap: "拉片课与每周调研抽帧偏耗时；所有镜头全靠单一高价渠道直出，过渡空镜与试拍成本仍有压降空间。",
+        learn: "借鉴 action-evidence.ts（80x48 灰度滑窗抗硬切抓动作峰值三联帧）与 macOS 原生 Vision 字幕 OCR / 人脸聚类；借鉴 adapt-timing.ts 在排片期就对照目标模型真实秒数档位做台词超载预警，按镜头重要度区分低成本试拍/空镜与旗舰 Seedance 2.5 主力戏。",
+        fit: "做成零外部依赖的本地脚本供 film-study-masterclass 与 ai-video-weekly-radar 调用；台词超载只预警、不自动删改已确认台词。"
+      },
+      {
+        priority: "第 5 顺位 · 补规则文档过重与双端改漏短板",
+        title: "按 SSOT 思路给 SOP 瘦身 + 尝试「接镜契约」结构化编译",
+        gap: "AGENTS.md（62KB）+ PRODUCTION_SOP.md（30KB）+ 34 个 Skill 存在多处复述，维护成本高；手工维护相邻单元的尾态/起幅对齐容易改一边漏一边。",
+        learn: "借鉴 creative-sop.ts（核心编导规范压缩到不足 70 行，代码与 Agent 共读同一份文件）与 shot-continuity.ts（cutToNext 结构化字段在编译期双向注入前镜尾与后镜首）。",
+        fit: "逐步把已由 Python 门禁机检兜底的细节从长文档中剥离，让核心 SOP 更精干；在 SHOT-PLAN 层试点结构化接镜字段，编译四字段提示词时自动校验双端一致。"
+      }
+    ];
+
+    /* Sticky header subtle divider */
+    const siteHeader = document.getElementById("siteHeader");
+    window.addEventListener("scroll", () => {
+      siteHeader.classList.toggle("scrolled", window.scrollY > 12);
+    }, { passive: true });
+
+    /* 10-Axis Interactive SVG Radar Chart */
+    function renderRadar() {
+      const svg = document.getElementById("radarSvg");
+      const readout = document.getElementById("radarReadout");
+      const cx = 170, cy = 162, maxR = 114;
+      const n = SKILLS.length;
+      const shortLabels = [
+        "剧本剧作", "战斗设计", "电影分镜", "选角服化", "空间防越轴",
+        "白模预演", "拉片改编", "漫剧出海", "拍后审片", "声音精剪"
+      ];
+
+      const pt = (idx, score) => {
+        const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
+        const r = (score / 10) * maxR;
+        return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+      };
+
+      const ns = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs = {}) => {
+        const node = document.createElementNS(ns, tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        return node;
+      };
+
+      // Concentric grid polygons (2, 4, 6, 8, 10)
+      [2, 4, 6, 8, 10].forEach((level) => {
+        const points = SKILLS.map((_, i) => pt(i, level).map(v => v.toFixed(1)).join(",")).join(" ");
+        svg.appendChild(el("polygon", {
+          points,
+          fill: level === 10 ? "#F9FAFC" : "none",
+          stroke: level === 10 ? "#C5CEDB" : "#E4E8F0",
+          "stroke-width": level === 10 ? "1.2" : "1"
+        }));
+      });
+
+      // Radial spokes
+      SKILLS.forEach((_, i) => {
+        const [x2, y2] = pt(i, 10);
+        svg.appendChild(el("line", {
+          x1: cx, y1: cy, x2: x2.toFixed(1), y2: y2.toFixed(1),
+          stroke: "#E4E8F0", "stroke-width": "1"
+        }));
+      });
+
+      // Scale reference numbers
+      [4, 8].forEach((level) => {
+        const t = el("text", {
+          x: cx + 4, y: (cy - (level / 10) * maxR + 4).toFixed(1),
+          fill: "#8A95A7", "font-size": "11"
+        });
+        t.textContent = String(level);
+        svg.appendChild(t);
+      });
+
+      // Polygons: OpenTV first, then Ours
+      const opentvPts = SKILLS.map((s, i) => pt(i, s.opentvScore).map(v => v.toFixed(1)).join(",")).join(" ");
+      svg.appendChild(el("polygon", {
+        points: opentvPts,
+        fill: "rgba(200, 62, 43, 0.14)",
+        stroke: "#C83E2B",
+        "stroke-width": "2.2",
+        "stroke-linejoin": "round"
+      }));
+
+      const oursPts = SKILLS.map((s, i) => pt(i, s.oursScore).map(v => v.toFixed(1)).join(",")).join(" ");
+      svg.appendChild(el("polygon", {
+        points: oursPts,
+        fill: "rgba(27, 79, 216, 0.15)",
+        stroke: "#1B4FD8",
+        "stroke-width": "2.4",
+        "stroke-linejoin": "round"
+      }));
+
+      // Interactive dots & labels
+      const labelNodes = [];
+      const setFocus = (idx) => {
+        labelNodes.forEach((n, j) => n.classList.toggle("active", j === idx));
+        const s = SKILLS[idx];
+        const diff = (s.oursScore - s.opentvScore).toFixed(1);
+        const sign = Number(diff) > 0 ? "+" : "";
+        readout.innerHTML =
+          `<span class="readout-title">${s.name}</span>` +
+          `<span class="readout-scores tabular">` +
+            `<span class="num-ours">我方 ${s.oursScore.toFixed(1)}</span>` +
+            `<span class="num-opentv">OpenTV ${s.opentvScore.toFixed(1)}</span>` +
+            `<span style="color:${Number(diff) >= 0 ? 'var(--pos)' : 'var(--neg)'}">${sign}${diff}</span>` +
+          `</span>`;
+      };
+
+      SKILLS.forEach((s, i) => {
+        const [ox, oy] = pt(i, s.oursScore);
+        const [tx, ty] = pt(i, s.opentvScore);
+
+        const dotT = el("circle", { cx: tx.toFixed(1), cy: ty.toFixed(1), r: "3.5", fill: "#C83E2B", stroke: "#FFF", "stroke-width": "1.2", style: "cursor:pointer" });
+        const dotO = el("circle", { cx: ox.toFixed(1), cy: oy.toFixed(1), r: "4", fill: "#1B4FD8", stroke: "#FFF", "stroke-width": "1.4", style: "cursor:pointer" });
+        dotT.addEventListener("mouseenter", () => setFocus(i));
+        dotO.addEventListener("mouseenter", () => setFocus(i));
+        dotT.addEventListener("click", () => setFocus(i));
+        dotO.addEventListener("click", () => setFocus(i));
+        svg.appendChild(dotT);
+        svg.appendChild(dotO);
+
+        const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+        const lr = maxR + 22;
+        const lx = cx + lr * Math.cos(angle);
+        const ly = cy + lr * Math.sin(angle);
+        const anchor = Math.abs(Math.cos(angle)) < 0.22 ? "middle" : Math.cos(angle) > 0 ? "start" : "end";
+        const dy = Math.sin(angle) > 0.7 ? 10 : Math.sin(angle) < -0.7 ? -2 : 4;
+
+        const label = el("text", {
+          x: lx.toFixed(1), y: (ly + dy).toFixed(1),
+          "text-anchor": anchor,
+          class: "radar-axis-label"
+        });
+        label.textContent = shortLabels[i];
+        label.addEventListener("mouseenter", () => setFocus(i));
+        label.addEventListener("click", () => {
+          setFocus(i);
+          const item = document.querySelector(`[data-skill-id="${s.id}"]`);
+          if (item) {
+            item.classList.add("open");
+            item.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+        labelNodes.push(label);
+        svg.appendChild(label);
+      });
+    }
+
+    /* 8-Stage Pipeline Interactive Stepper & Matrix */
+    let activeStageIdx = 0;
+
+    function renderPipeline() {
+      const rail = document.getElementById("stageRail");
+      const detail = document.getElementById("stageDetail");
+      const matrixBody = document.getElementById("matrixBody");
+
+      rail.innerHTML = "";
+      STAGES.forEach((st, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "stage-tab";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", String(idx === activeStageIdx));
+        btn.innerHTML =
+          `<span class="stage-num tabular">${st.id}</span>` +
+          `<span class="stage-label">${st.short}</span>` +
+          `<span class="stage-edge ${st.edge}">${st.edgeText}</span>`;
+        btn.addEventListener("click", () => {
+          activeStageIdx = idx;
+          renderPipelineStage();
+          rail.querySelectorAll(".stage-tab").forEach((b, j) => b.setAttribute("aria-selected", String(j === idx)));
+        });
+        rail.appendChild(btn);
+      });
+
+      renderPipelineStage();
+
+      matrixBody.innerHTML = STAGES.map((st) => `
+        <tr>
+          <td class="tabular" style="font-weight:700; white-space:nowrap;">${st.id}. ${st.short}</td>
+          <td>${st.ours[0]}</td>
+          <td>${st.opentv[0]}</td>
+          <td><span class="status-cell ${st.edge}">${st.edgeText}</span></td>
+          <td>${st.verdict}</td>
+        </tr>
+      `).join("");
+
+      const stepperBtn = document.getElementById("viewStepperBtn");
+      const matrixBtn = document.getElementById("viewMatrixBtn");
+      const stepperView = document.getElementById("stepperView");
+      const matrixView = document.getElementById("matrixView");
+
+      stepperBtn.addEventListener("click", () => {
+        stepperBtn.setAttribute("aria-selected", "true");
+        matrixBtn.setAttribute("aria-selected", "false");
+        stepperView.classList.remove("hidden");
+        matrixView.classList.add("hidden");
+      });
+      matrixBtn.addEventListener("click", () => {
+        matrixBtn.setAttribute("aria-selected", "true");
+        stepperBtn.setAttribute("aria-selected", "false");
+        matrixView.classList.remove("hidden");
+        stepperView.classList.add("hidden");
+      });
+    }
+
+    function renderPipelineStage() {
+      const st = STAGES[activeStageIdx];
+      const detail = document.getElementById("stageDetail");
+      detail.innerHTML = `
+        <div class="stage-detail-head">
+          <h3>${st.title}</h3>
+          <span class="stage-goal">本阶段目标：${st.goal}</span>
+        </div>
+        <div class="stage-cols">
+          <div class="stage-col">
+            <div class="col-heading ours">
+              <span>当前项目（drama-material-center）</span>
+            </div>
+            <ul class="stage-list">
+              ${st.ours.map((line) => `<li>${line}</li>`).join("")}
+            </ul>
+            <div class="tool-line">核心入口：<code>${st.oursTools}</code></div>
+          </div>
+          <div class="stage-col">
+            <div class="col-heading opentv">
+              <span>OpenTV（nexu-io/opentv）</span>
+            </div>
+            <ul class="stage-list">
+              ${st.opentv.map((line) => `<li>${line}</li>`).join("")}
+            </ul>
+            <div class="tool-line">核心入口：<code>${st.opentvTools}</code></div>
+          </div>
+        </div>
+        <div class="stage-verdict-bar">
+          <strong>阶段直判：</strong>${st.verdict}
+        </div>
+      `;
+    }
+
+    /* 10 Core Skills Filterable & Expandable Scoreboard */
+    let currentFilter = "all";
+    let currentSort = "order";
+    const openSkillIds = new Set(SKILLS.filter(s => s.defaultOpen).map(s => s.id));
+
+    function renderSkills() {
+      const list = document.getElementById("skillList");
+      let items = SKILLS.filter((s) => currentFilter === "all" || s.category === currentFilter);
+
+      if (currentSort === "gap_desc") {
+        items = [...items].sort((a, b) => (a.oursScore - a.opentvScore) - (b.oursScore - b.opentvScore));
+      } else if (currentSort === "lead_desc") {
+        items = [...items].sort((a, b) => (b.oursScore - b.opentvScore) - (a.oursScore - a.opentvScore));
+      } else {
+        items = [...items].sort((a, b) => a.order - b.order);
+      }
+
+      list.innerHTML = items.map((s) => {
+        const diff = s.oursScore - s.opentvScore;
+        const diffStr = `${diff > 0 ? "+" : ""}${diff.toFixed(1)}`;
+        const deltaClass = diff >= 1.2 ? "pos" : diff <= -1.0 ? "neg" : "tie";
+        const isOpen = openSkillIds.has(s.id);
+        return `
+          <article class="skill-item ${isOpen ? "open" : ""}" data-skill-id="${s.id}">
+            <button type="button" class="skill-summary" aria-expanded="${isOpen}">
+              <div class="skill-title-group">
+                <span class="skill-name">${s.name}</span>
+                <span class="skill-scale-meta">${s.scaleMeta}</span>
+              </div>
+              <div class="skill-bars-col">
+                <div class="mini-bar-row">
+                  <span class="mini-label">当前项目</span>
+                  <div class="bar-track"><div class="bar-fill ours" style="width:${s.oursScore * 10}%"></div></div>
+                  <span class="mini-score tabular num-ours">${s.oursScore.toFixed(1)}</span>
+                </div>
+                <div class="mini-bar-row">
+                  <span class="mini-label">OpenTV</span>
+                  <div class="bar-track"><div class="bar-fill opentv" style="width:${s.opentvScore * 10}%"></div></div>
+                  <span class="mini-score tabular num-opentv">${s.opentvScore.toFixed(1)}</span>
+                </div>
+              </div>
+              <span class="delta-pill tabular ${deltaClass}">${diffStr}</span>
+              <svg class="chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <div class="skill-body">
+              <div class="skill-compare-grid">
+                <div class="skill-side ours">
+                  <h4>当前项目实际做法（${s.oursScore.toFixed(1)} / 10）</h4>
+                  <p>${s.oursSummary}</p>
+                  <div class="skill-files">${s.oursFiles}</div>
+                </div>
+                <div class="skill-side opentv">
+                  <h4>OpenTV 实际做法（${s.opentvScore.toFixed(1)} / 10）</h4>
+                  <p>${s.opentvSummary}</p>
+                  <div class="skill-files">${s.opentvFiles}</div>
+                </div>
+              </div>
+              <div class="skill-judge"><strong>打分结论：</strong>${s.judge}</div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      list.querySelectorAll(".skill-summary").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = btn.closest(".skill-item");
+          const id = item.getAttribute("data-skill-id");
+          const nextOpen = !item.classList.contains("open");
+          item.classList.toggle("open", nextOpen);
+          btn.setAttribute("aria-expanded", String(nextOpen));
+          if (nextOpen) openSkillIds.add(id);
+          else openSkillIds.delete(id);
+        });
+      });
+    }
+
+    document.querySelectorAll("#skillFilter button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentFilter = btn.getAttribute("data-filter");
+        document.querySelectorAll("#skillFilter button").forEach((b) =>
+          b.setAttribute("aria-selected", String(b === btn))
+        );
+        renderSkills();
+      });
+    });
+
+    document.getElementById("skillSort").addEventListener("change", (e) => {
+      currentSort = e.target.value;
+      renderSkills();
+    });
+
+    /* Section 3: Takeaways */
+    function renderTakeaways() {
+      const container = document.getElementById("adoptList");
+      container.innerHTML = ADOPTIONS.map((a) => `
+        <article class="adopt-item">
+          <div class="adopt-head">
+            <h3>${a.title}</h3>
+            <span class="adopt-priority">${a.priority}</span>
+          </div>
+          <div class="adopt-meta">
+            <p><span class="label">解决的短板：</span><span class="muted">${a.gap}</span></p>
+            <p><span class="label">吸收的机制：</span>${a.learn}</p>
+            <p><span class="label">融入方式：</span>${a.fit}</p>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    renderRadar();
+    renderPipeline();
+    renderSkills();
+    renderTakeaways();
+  </script>
+</body>
+</html>

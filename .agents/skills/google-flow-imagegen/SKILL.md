@@ -11,7 +11,7 @@ description: 通过用户已登录的原 Chrome（chrome-devtools MCP）操作 G
 
 ## 1. 适用范围与边界
 
-- **路由边界**：仅在用户明确指定 `Google Flow`、`香蕉3` 或 `Nano Banana 3` 时使用。未指定时继续服从仓库 `PRODUCTION_SOP.md` 生图工具默认路由，不得擅自修改全局默认路由。
+- **路由边界**：按 `PRODUCTION_SOP.md`（2026-12-20 规则更新），**场景与道具的前期找感觉、概念探索优先使用本 Skill**；角色卡与人物标准图默认走 `libtv-cli`（`Seedream 5.5` / `Seedream 5.0 Pro`），除非用户当次另行明确指定用 Flow 试人物。不用于视频生成。
 - **不做的事**：不用于视频节点创建/运行（视频必须走 `scripts/video-format-gate.py` 与 `libtv-cli`）；不绕过登录、订阅/付费墙、额度限制或人机验证（CAPTCHA），遇到即停下报告用户。
 - **素材自包含（`AGENTS.md` §2.9）**：仅上传当前目标项目目录内的自有参考图，不得跨项目直接引用，也不得把第三方版权网图直接当作正式生产输入。
 - **浏览器 Harness（`AGENTS.md` §2.10）**：只复用用户已打开、已登录的原 Chrome 与现有标签页；禁止 `new_page`、`close_page`、新建独立窗口/配置或静默改用内置空白 `browser` subagent。

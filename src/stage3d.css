@@ -1,0 +1,166 @@
+.s3 {
+  height: 100%;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--surface-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.s3-header, .s3-toolbar, .s3-row, .s3 h1, .s3 h2, .s3 button, .s3 a, .s3-edit, .s3-row label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.s3-header, .s3-toolbar, .s3-row { flex-wrap: wrap; }
+.s3-header, .s3-toolbar { justify-content: space-between; }
+.s3-header { background: var(--surface); padding: 13px 24px; border-bottom: 1px solid var(--line); }
+.s3 h1, .s3 h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.s3 h1 { font-size: 18px; }
+.s3 h1 svg { color: var(--blue); }
+.s3 small, .s3 p { font-size: 12px; color: var(--muted); font-weight: 400; }
+.s3 p { margin: 8px 0 0; line-height: 1.65; overflow-wrap: anywhere; }
+.s3 button, .s3 a {
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+.s3 a { border: 0; margin-right: 4px; }
+.s3 button svg, .s3-row > svg { width: 16px; height: 16px; flex: none; }
+.s3 button:hover, .s3 a:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+.s3 button[aria-pressed="true"], .s3 .s3-reverse { color: var(--blue); background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 32%, transparent); }
+.s3 .s3-primary { color: white; background: #2563eb; border-color: #2563eb; }
+.s3 .s3-primary:hover { background: #1d4ed8; }
+.s3 button:disabled { opacity: .45; cursor: not-allowed; }
+.s3-body {
+  max-width: 1610px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 314px;
+  align-items: start;
+  gap: 20px;
+  padding: 20px 24px 32px;
+}
+.s3-work, .s3 aside { min-width: 0; }
+.s3-frame {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: 12px 0;
+  border-radius: 10px;
+  aspect-ratio: 16 / 9;
+  background: #c6cfda;
+}
+.s3 canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.s3-frame > :not(canvas) { position: absolute; pointer-events: none; }
+.s3-label {
+  translate: -50% calc(-100% - 8px);
+  max-width: 28%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-left: 4px solid;
+  border-radius: 4px;
+  color: #18293b;
+  background: #ffffffea;
+  font-size: 12px;
+  box-shadow: 0 1px 4px #18293b26;
+}
+.s3-wall {
+  translate: -50% -50%;
+  background: #253650dc;
+  color: white;
+  font-size: 12px;
+  line-height: 23px;
+  text-align: center;
+  border-radius: 5px;
+  width: 24px;
+}
+.s3-safe { inset: 0 34.1796875%; border-inline: 1px dashed white; box-shadow: 0 0 0 100vw #10182642; }
+.s3-frame [role="alert"] { inset: 30% 15% auto; color: #18293b; text-align: center; }
+.s3 input { accent-color: var(--blue); }
+.s3-row label { cursor: pointer; gap: 3px; }
+.s3-row label + label { margin-left: 5px; }
+.s3-readout, .s3 aside {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+}
+.s3-readout { margin-top: 16px; padding: 14px 18px; }
+.s3-readout textarea { font: inherit; color: inherit; width: 100%; min-height: 9em; background: var(--surface-soft); }
+.s3-thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 14px 0; }
+.s3-thirds div { display: grid; gap: 6px; align-content: start; overflow-wrap: anywhere; }
+.s3-thirds div + div { padding-left: 14px; border-left: 1px solid var(--line); }
+.s3-thirds strong { font-size: 14px; }
+.s3 section { padding: 16px; }
+.s3 section + section { border-top: 1px solid var(--line); }
+.s3 section h2 { justify-content: space-between; margin-bottom: 12px; }
+.s3 section .s3-row { gap: 5px; }
+.s3 section .s3-row button { padding: 0 6px; gap: 2px; flex: auto; }
+.s3 section .s3-row svg { width: 13px; }
+.s3-inputs { display: flex; gap: 8px; }
+.s3-inputs label, .s3-yaw { flex: 1; min-width: 0; display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+.s3-inputs input, .s3-edit input {
+  font: inherit;
+  font-size: 14px;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface-elevated);
+}
+.s3-edit { margin-bottom: 12px; }
+.s3-edit button { color: var(--red); }
+.s3-yaw { margin-top: 12px; }
+.s3-yaw input { margin: 0; width: 100%; }
+.s3-list { display: grid; gap: 3px; margin-top: 12px; max-height: 218px; overflow: auto; }
+.s3-list button { min-width: 0; justify-content: start; padding-inline: 9px; border-color: transparent; }
+.s3-list i { width: 11px; height: 11px; flex: none; border-radius: 50%; }
+.s3-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s3-list small { margin-left: auto; flex: none; }
+.s3-tips p:first-child { margin: 0; }
+.s3 output {
+  position: fixed;
+  z-index: 3;
+  bottom: 22px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: #18293b;
+  color: white;
+  box-shadow: var(--shadow-lg);
+}
+@media (max-width: 960px) {
+  .s3-body { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
+  .s3-header { padding: 12px 16px; }
+  .s3 aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .s3 section:nth-child(2) { grid-column: 2; grid-row: 1 / 4; border: 0; }
+  .s3-list { max-height: 300px; }
+}
+@media (max-width: 640px) {
+  .s3-body { padding: 12px; }
+  .s3 aside { display: block; }
+  .s3 section:nth-child(2) { border-top: 1px solid var(--line); }
+  .s3 button { gap: 4px; padding-inline: 7px; font-size: 12px; min-height: 36px; }
+  .s3 .s3-row { gap: 5px; }
+  .s3-header { padding: 10px 12px; }
+  .s3-work > .s3-toolbar:first-child > .s3-row:first-child { display: grid; width: 100%; grid-template-columns: repeat(2, 1fr); }
+  .s3-work > .s3-toolbar:first-child > .s3-row + .s3-row { width: 100%; }
+  .s3-work > .s3-toolbar:first-child button { flex: auto; }
+  .s3-wall { line-height: 18px; width: 18px; font-size: 10px; }
+  .s3-readout { padding: 12px; }
+  .s3-readout h2 { font-size: 14px; }
+  .s3-thirds strong { font-size: 13px; }
+  .s3 output { width: max-content; max-width: 90%; text-align: center; }
+}

@@ -735,6 +735,69 @@ class GateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Node settings'):
                 gate.preflight(self.root, task)
 
+    def test_kling45_single_image_frames2video_create_and_preflight(self):
+        self.real_check_output = gate.subprocess.check_output
+        frames = self.endpoint_task()['frameReferences']
+        task = self.task('画幅：9:16\n{{Node start}}',
+                         model='Kling 4.5 Preview', modeType='frames2video',
+                         resolution='480p', durationSeconds=45,
+                         mediaNodeIds=['start'],
+                         mediaTypes={'start': 'image'},
+                         frameReferences={'start': frames['start']},
+                         audioReferences={}, videoNodeId='video')
+        task.pop('enableSound', None)
+        with patch.object(gate.subprocess, 'check_output', side_effect=self.frame_probe):
+            gate.validate_task(self.root, task)
+            responses = self.frame_audio_responses(task)
+            params = responses[1]['data']['params']
+            params['model'] = 'Kling 4.5 Preview'
+            params['settings'] = {'duration': 45, 'resolution': '480p'}
+            params['advancedSettings'] = {}
+            with patch.object(gate, 'cli', side_effect=responses):
+                evidence = gate.preflight(self.root, task)
+            self.assertEqual(evidence['settings'], {'resolution': '480p', 'duration': 45})
+            self.assertEqual([x['nodeId'] for x in evidence['frameReferences']], ['start'])
+            sources = {node['nodeKey']: node for node in responses[3:]}
+            def create_response(args):
+                return {'nodeKey': 'created-k45'} if 'create' in args else sources[args[1]]
+            with patch.object(gate, 'cli', side_effect=create_response) as remote:
+                self.invoke('create', {k: v for k, v in task.items() if k != 'videoNodeId'})
+            command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
+            settings = [command[i + 1] for i, arg in enumerate(command) if arg == '-s']
+            self.assertEqual(settings, [
+                'model=Kling 4.5 Preview', 'modeType=frames2video',
+                'resolution=480p', 'duration=45', 'count=1',
+            ])
+            self.assertFalse(any(item.startswith(('ratio=', 'enableSound=', 'extendPrompt=')) for item in settings))
+            self.assertNotIn('--run', command)
+
+    def test_kling45_allows_textless_single_image_and_blocks_stale_textlist(self):
+        self.real_check_output = gate.subprocess.check_output
+        frames = self.endpoint_task()['frameReferences']
+        task = self.task('画幅：9:16\n{{Node start}}',
+                         model='Kling 4.5 Preview', modeType='frames2video',
+                         resolution='480p', durationSeconds=45,
+                         mediaNodeIds=['start'],
+                         mediaTypes={'start': 'image'},
+                         frameReferences={'start': frames['start']},
+                         audioReferences={}, videoNodeId='video')
+        task.pop('enableSound', None)
+        task.pop('textNodeId', None)
+        with patch.object(gate.subprocess, 'check_output', side_effect=self.frame_probe):
+            responses = self.frame_audio_responses(task)[1:]  # no text node call
+            params = responses[0]['data']['params']
+            params['model'] = 'Kling 4.5 Preview'
+            params['settings'] = {'duration': 45, 'resolution': '480p'}
+            params['advancedSettings'] = {}
+            params['textList'] = []
+            responses[1]['edges'] = [{'source': 'start', 'target': 'video'}]
+            with patch.object(gate, 'cli', side_effect=responses):
+                evidence = gate.preflight(self.root, task)
+            self.assertEqual(evidence['mediaAndEdges'], 'PASS')
+            params['textList'] = [{'nodeId': 'stale-text'}]
+            with patch.object(gate, 'cli', side_effect=responses), self.assertRaisesRegex(ValueError, 'Stale textList'):
+                gate.preflight(self.root, task)
+
     def test_project_inputs_cannot_escape_or_be_symlinks(self):
         self.task()
         (self.root / 'linked.md').symlink_to(self.root / 'prompt.md')

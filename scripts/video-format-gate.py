@@ -156,7 +156,7 @@ def validate_task(project, task):
         raise ValueError('Confirmed dialogue cannot be generated with sound off')
     frames = validate_frame_references(project, task)
     validate_audio_references(project, task)
-    if len(frames) == 1:
+    if len(frames) == 1 and not is_kling45(task):
         raise ValueError("Single-image opening frame: bind the approved frame and shot-specific visual assets in a compatible mode")
     return lock, body
 
@@ -226,6 +226,20 @@ def is_wan3(task):
 
 def is_magi2(task):
     return task.get('model') in ('MAGI-2', 'magi-2')
+
+
+KLING45_MODELS = ('Kling 4.5 Preview', '可灵 4.5', 'kling-v4-5')
+
+
+def is_kling45(model_or_task):
+    model = model_or_task.get('model') if isinstance(model_or_task, dict) else model_or_task
+    return model in KLING45_MODELS
+
+
+def supports_ratio_setting(task):
+    # Kling 4.5 Preview frames2video derives aspect ratio from its locked
+    # first/last frame image(s) and does not expose a ratio setting key.
+    return not (is_kling45(task) and task.get('modeType') == 'frames2video')
 
 
 def probe_audio_seconds(path):
@@ -316,45 +330,63 @@ def cli(args):
 
 def supports_extend_prompt(model):
     # These schemas do not expose Wan's extendPrompt setting.
-    return model not in ('Seedance 2.5', 'star-video2.5',
+    return model not in ('Seedance 2.6', 'star-video2.6',
+                         'Seedance 2.6 Flash', 'star-video2.6-flash',
+                         'Seedance 2.5', 'star-video2.5',
                          'Seedance 2.5 Flash', 'star-video2.5-flash',
                          'Seedance 2.5（样片模式）', '即梦1.5 Pro',
                          'Seedance 1.5 Pro', 'seedance-1.5-pro',
-                         '可灵 4.0', 'Kling 4.0', 'kling-v4', 'MAGI-2', 'magi-2',
+                         '可灵 4.0', 'Kling 4.0', 'kling-v4',
+                         '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
+                         'MAGI-2', 'magi-2',
                          'HappyWan', 'happywan')
 
 
 def supports_enable_sound(model):
     # These schemas do not expose a sound toggle.
-    return model not in ('可灵 4.0', 'Kling 4.0', 'kling-v4', 'MAGI-2', 'magi-2')
+    return model not in ('可灵 4.0', 'Kling 4.0', 'kling-v4',
+                         '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
+                         'MAGI-2', 'magi-2')
 
 
 def preflight(project, task):
     lock, body = validate_task(project, task)
-    text = cli(['node', task['textNodeId'], '-p', task['projectUuid']])
+    has_text_node = nonempty_string(task.get('textNodeId'))
+    if not has_text_node and not is_kling45(task):
+        raise ValueError('textNodeId is required for this model')
+    text = cli(['node', task['textNodeId'], '-p', task['projectUuid']]) if has_text_node else None
     video = cli(['node', task['videoNodeId'], '-p', task['projectUuid']])
     graph = cli(['project', task['projectUuid']])
     params = video['data']['params']
-    bodies = [body, '\n'.join(text['data']['content']), params['prompt']]
+    if has_text_node:
+        bodies = [body, '\n'.join(text['data']['content']), params['prompt']]
+    else:
+        if params.get('textList'):
+            raise ValueError('Stale textList present without textNodeId')
+        bodies = [body, params['prompt']]
     if not is_magi2(task):
         bodies = [value.strip() for value in bodies]
     if len(set(bodies)) != 1:
         raise ValueError('Local/text/video prompt mismatch')
-    expected = {'ratio': lock['aspectRatio'], 'resolution': task['resolution'],
-                'duration': task['durationSeconds']}
+    expected = {'resolution': task['resolution'], 'duration': task['durationSeconds']}
+    if supports_ratio_setting(task):
+        expected['ratio'] = lock['aspectRatio']
     if supports_enable_sound(task['model']):
         expected['enableSound'] = task.get('enableSound', 'on')
     if 'enablePortraitCheck' in params.get('settings', {}) and task['model'] in (
+            'Seedance 2.6', 'star-video2.6', 'Seedance 2.6 Flash', 'star-video2.6-flash',
             'Seedance 2.5', 'star-video2.5', 'Seedance 2.5 Flash', 'star-video2.5-flash'):
         expected['enablePortraitCheck'] = task.get('enablePortraitCheck', 1)
     model_matches = params['model'] == task['model']
     if not model_matches:
-        # Some CLI models persist the canonical key instead of the display name.
+        # Some CLI models persist the canonical key or localized display name.
         # Resolve the requested model through the official CLI, never a task-supplied alias.
         schema = cli(['model', task['model']])
+        accepted_names = {schema.get('modelKey'), schema.get('modelName'),
+                          (schema.get('schema') or {}).get('modelName')}
         model_matches = (schema.get('modality') == 'video'
                          and bool(schema.get('modelKey'))
-                         and params['model'] == schema['modelKey'])
+                         and params['model'] in accepted_names)
     if (params['settings'] != expected or not model_matches
             or params['modeType'] != task.get('modeType', 'mixed2video')):
         raise ValueError('Node settings differ from project-locked task')
@@ -387,7 +419,8 @@ def preflight(project, task):
     if params.get('mixedList') is not None and [x['nodeId'] for x in params['mixedList']] != expected_order:
         raise ValueError('Stale mixed media list')
     incoming = {e['source'] for e in graph['edges'] if e['target'] == task['videoNodeId']}
-    if incoming != set(task['mediaNodeIds'] + [task['textNodeId']]):
+    expected_incoming = set(task['mediaNodeIds'] + ([task['textNodeId']] if has_text_node else []))
+    if incoming != expected_incoming:
         raise ValueError('Actual graph edges differ')
     audio = validate_audio_references(project, task)
     validate_remote_audio(task, audio, params)
@@ -428,14 +461,20 @@ def main():
         validate_remote_audio(task, validate_audio_references(args.project_dir, task))
         validate_remote_frames(task, validate_frame_references(args.project_dir, task))
         command = ['node', '--x', str(task['x']), '--y', str(task['y']), 'create', task['name'], '-p', task['projectUuid'], '-t', 'video']
-        settings = [f"model={task['model']}", f"modeType={task.get('modeType', 'mixed2video')}", f"ratio={lock['aspectRatio']}", f"resolution={task['resolution']}", f"duration={task['durationSeconds']}", 'count=1']
+        settings = [f"model={task['model']}", f"modeType={task.get('modeType', 'mixed2video')}"]
+        if supports_ratio_setting(task):
+            settings.append(f"ratio={lock['aspectRatio']}")
+        settings.extend([f"resolution={task['resolution']}", f"duration={task['durationSeconds']}", 'count=1'])
         if supports_enable_sound(task['model']):
             settings.append(f"enableSound={task.get('enableSound', 'on')}")
         if supports_extend_prompt(task['model']):
             settings.append('extendPrompt=0')
         for setting in settings:
             command.extend(['-s', setting])
-        for node in [task['textNodeId'], *task['mediaNodeIds']]:
+        left_nodes = ([task['textNodeId']] if nonempty_string(task.get('textNodeId')) else []) + list(task['mediaNodeIds'])
+        if not nonempty_string(task.get('textNodeId')) and not is_kling45(task):
+            raise ValueError('textNodeId is required for this model')
+        for node in left_nodes:
             command.extend(['--left', node])
         result = cli(command + ['--prompt', body])
         task['videoNodeId'] = result.get('nodeKey') or result.get('newNodeKey')
