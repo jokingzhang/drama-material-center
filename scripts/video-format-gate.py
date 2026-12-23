@@ -136,6 +136,10 @@ def validate_task(project, task):
         raise ValueError('Task orientation conflicts with the project lock')
     if not unique_strings(task.get('mediaNodeIds')):
         raise ValueError('mediaNodeIds must be a unique array')
+    if not isinstance(task.get('connectTextNode', True), bool):
+        raise ValueError('connectTextNode must be a boolean')
+    if task.get('textNodeId') in task['mediaNodeIds']:
+        raise ValueError('textNodeId cannot be a media input')
     mode = task.get('modeType', 'mixed2video')
     if mode not in ('mixed2video', 'text2video', 'frames2video'):
         raise ValueError('Unsupported video input mode')
@@ -349,20 +353,28 @@ def supports_enable_sound(model):
                          'MAGI-2', 'magi-2')
 
 
+def video_inputs(task):
+    """A standalone text node still supplies the independent prompt readback."""
+    text_id = task.get('textNodeId')
+    if not nonempty_string(text_id) and not is_kling45(task):
+        raise ValueError('textNodeId is required for this model')
+    link_text = nonempty_string(text_id) and task.get('connectTextNode', True)
+    return ([text_id] if link_text else []) + task['mediaNodeIds']
+
+
 def preflight(project, task):
     lock, body = validate_task(project, task)
+    expected_incoming = set(video_inputs(task))
     has_text_node = nonempty_string(task.get('textNodeId'))
-    if not has_text_node and not is_kling45(task):
-        raise ValueError('textNodeId is required for this model')
     text = cli(['node', task['textNodeId'], '-p', task['projectUuid']]) if has_text_node else None
     video = cli(['node', task['videoNodeId'], '-p', task['projectUuid']])
     graph = cli(['project', task['projectUuid']])
     params = video['data']['params']
+    if task.get('textNodeId') not in expected_incoming and params.get('textList'):
+        raise ValueError('Stale textList present without a connected text node')
     if has_text_node:
         bodies = [body, '\n'.join(text['data']['content']), params['prompt']]
     else:
-        if params.get('textList'):
-            raise ValueError('Stale textList present without textNodeId')
         bodies = [body, params['prompt']]
     if not is_magi2(task):
         bodies = [value.strip() for value in bodies]
@@ -419,7 +431,6 @@ def preflight(project, task):
     if params.get('mixedList') is not None and [x['nodeId'] for x in params['mixedList']] != expected_order:
         raise ValueError('Stale mixed media list')
     incoming = {e['source'] for e in graph['edges'] if e['target'] == task['videoNodeId']}
-    expected_incoming = set(task['mediaNodeIds'] + ([task['textNodeId']] if has_text_node else []))
     if incoming != expected_incoming:
         raise ValueError('Actual graph edges differ')
     audio = validate_audio_references(project, task)
@@ -471,10 +482,7 @@ def main():
             settings.append('extendPrompt=0')
         for setting in settings:
             command.extend(['-s', setting])
-        left_nodes = ([task['textNodeId']] if nonempty_string(task.get('textNodeId')) else []) + list(task['mediaNodeIds'])
-        if not nonempty_string(task.get('textNodeId')) and not is_kling45(task):
-            raise ValueError('textNodeId is required for this model')
-        for node in left_nodes:
+        for node in video_inputs(task):
             command.extend(['--left', node])
         result = cli(command + ['--prompt', body])
         task['videoNodeId'] = result.get('nodeKey') or result.get('newNodeKey')

@@ -702,6 +702,51 @@ class GateTests(unittest.TestCase):
         with patch.object(gate, 'cli', side_effect=responses), self.assertRaisesRegex(ValueError, 'prompt mismatch'):
             gate.preflight(self.root, task)
 
+    def test_seedance_detached_text_create_keeps_prompt_and_only_connects_media(self):
+        task = self.task(model='Seedance 2.6', connectTextNode=False)
+        with patch.object(gate, 'cli', return_value={'nodeKey': 'created'}) as remote:
+            self.invoke('create', task)
+        command = remote.call_args.args[0]
+        self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '--left'], ['person'])
+        self.assertEqual(command[command.index('--prompt') + 1], (self.root / 'prompt.md').read_text())
+        self.assertNotIn('--run', command)
+        del task['textNodeId']
+        with patch.object(gate, 'cli') as remote:
+            with self.assertRaisesRegex(ValueError, 'textNodeId'):
+                self.invoke('create', task)
+            with self.assertRaisesRegex(ValueError, 'textNodeId'):
+                gate.preflight(self.root, dict(task, videoNodeId='video'))
+            remote.assert_not_called()
+
+    def test_seedance_detached_text_still_checks_three_prompts_and_rejects_text_inputs(self):
+        task = self.task(model='Seedance 2.6', connectTextNode=False, videoNodeId='video')
+        responses = self.node_responses(task)
+        params = responses[1]['data']['params']
+        params['advancedSettings'] = {}
+        params['textList'] = []
+        edges = responses[2]['edges']
+        text_edge = edges.pop()
+        with patch.object(gate, 'cli', side_effect=responses):
+            self.assertEqual(gate.preflight(self.root, task)['threePromptSha256'], [task['promptSha256']] * 3)
+        for target, field, value, error in [
+            (responses[0]['data'], 'content', ['changed'], 'prompt mismatch'),
+            (params, 'textList', [{'nodeId': 'text'}], 'textList'),
+            (responses[2], 'edges', edges + [text_edge], 'graph edges'),
+        ]:
+            with self.subTest(field=field), patch.dict(target, {field: value}), patch.object(gate, 'cli', side_effect=responses):
+                with self.assertRaisesRegex(ValueError, error):
+                    gate.preflight(self.root, task)
+
+    def test_seedance_requires_text_edge_unless_explicitly_detached(self):
+        for options in ({}, {'connectTextNode': True}):
+            task = self.task(model='Seedance 2.6', videoNodeId='video', **options)
+            responses = self.node_responses(task)
+            responses[1]['data']['params']['advancedSettings'] = {}
+            responses[2]['edges'] = [{'source': 'person', 'target': 'video'}]
+            with self.subTest(options=options), patch.object(gate, 'cli', side_effect=responses):
+                with self.assertRaisesRegex(ValueError, 'graph edges'):
+                    gate.preflight(self.root, task)
+
     def test_seedance25_creation_preserves_sound_without_wan_extension(self):
         for model in ('Seedance 2.5', 'star-video2.5'):
             with self.subTest(model=model), patch.object(gate, 'cli', return_value={'nodeKey': 'created'}) as remote:

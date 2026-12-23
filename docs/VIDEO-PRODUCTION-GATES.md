@@ -97,6 +97,8 @@
 
 任务的其它参数仍沿用现有 `promptPath / promptSha256 / projectUuid / mediaNodeIds / localPublicationVerified` 及节点设置。合同、剧本和提示词的新版本都先正式登记；哈希来自实际文件，不能填示例值。
 
+默认将 `textNodeId` 指向的文字节点连入视频。需要在画布上独立展示正文时，在任务中显式设置 `"connectTextNode": false` 并保留 `textNodeId`。此时视频只连接 `mediaNodeIds`，仍直接写入完整提示词。运行前仍核对本地、文字和视频三处正文，额外的文字入边或残留的 `textList` 都会阻断运行。
+
 <a id="wan-audio-limit"></a>
 ### Wan 3.0 引用音频累计门禁
 
