@@ -11,6 +11,7 @@ proactive checks for:
   5. Asset identity parity (assetId, path, version, sha256 against asset-bindings.v1.json + disk)
   6. Blocking/camera diagram misuse check (diagrams are director-internal by default, not video inputs)
   7. Scene background viewpoint hygiene warnings (single-master overuse & conflicting views in one unit)
+  8. Three-way shot-number parity (prompt asset list "适用镜头" vs prompt shot bodies vs JSON shots/shotNumbers)
 """
 
 from __future__ import annotations
@@ -28,6 +29,55 @@ DIGEST_RE = re.compile(r"^[a-f0-9]{64}$", re.IGNORECASE)
 TOKEN_RE = re.compile(r"^\{\{(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\}\}$")
 TOKEN_FIND_RE = re.compile(r"\{\{(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\}\}")
 BARE_LIB_PATH_RE = re.compile(r"(?:^|[\s｜|(:`'\"])(library/[^\s｜|)`'\"，。；]+)")
+PROMPT_ASSET_SHOTS_RE = re.compile(
+    r"^\s*-\s*(\{\{(?:Mixed\s+\d+|Node\s+[a-zA-Z0-9_-]+)\}\})[^\n]*?[｜|]\s*适用镜头\s*([^\n]+)$",
+    re.MULTILINE,
+)
+PROMPT_SHOT_HEADING_RE = re.compile(
+    r"^###\s*\d+(?:\.\d+)?s\s*[–—\-~至到]\s*\d+(?:\.\d+)?s\s*[｜|]\s*镜头\s*(\d+)\s*[：:]",
+    re.MULTILINE,
+)
+
+
+def parse_shot_spec(spec: str) -> list[int]:
+    """Parse shot specs such as '1、镜头2、镜头3' or '1-4' or '1–5' into sorted unique ints."""
+    cleaned = spec.replace("镜头", "").replace("第", "").replace("镜", "")
+    nums: set[int] = set()
+    for part in re.split(r"[、,，\s]+", cleaned.strip()):
+        if not part:
+            continue
+        m_range = re.match(r"^(\d+)\s*[–—\-~至到]\s*(\d+)$", part)
+        if m_range:
+            a, b = int(m_range.group(1)), int(m_range.group(2))
+            if a <= b:
+                nums.update(range(a, b + 1))
+        elif part.isdigit():
+            nums.add(int(part))
+    return sorted(nums)
+
+
+def parse_prompt_shot_metadata(body: str) -> tuple[dict[str, list[int]], dict[int, set[str]], list[int]]:
+    """Extract asset-header shot declarations, per-shot body token usage, and shot indices."""
+    header_part = body.split("【多分镜时间轴】", 1)[0]
+    declared_shots: dict[str, list[int]] = {}
+    for m in PROMPT_ASSET_SHOTS_RE.finditer(header_part):
+        tok = m.group(1)
+        parsed = parse_shot_spec(m.group(2))
+        if parsed:
+            declared_shots[tok] = parsed
+
+    timeline_part = body.split("【多分镜时间轴】", 1)[1] if "【多分镜时间轴】" in body else ""
+    matches = list(PROMPT_SHOT_HEADING_RE.finditer(timeline_part))
+    shot_indices: list[int] = []
+    tokens_by_shot: dict[int, set[str]] = {}
+    for idx, m in enumerate(matches):
+        snum = int(m.group(1))
+        shot_indices.append(snum)
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(timeline_part)
+        block = timeline_part[start:end]
+        tokens_by_shot[snum] = set(TOKEN_FIND_RE.findall(block))
+    return declared_shots, tokens_by_shot, shot_indices
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
@@ -442,6 +492,19 @@ def validate_episode(
         unit_backgrounds: list[tuple[Any, Any]] = []
         resolved_count = 0
 
+        prompt_declared_shots, body_tokens_by_shot, actual_shot_indices = parse_prompt_shot_metadata(body)
+        declared_shot_count = unit.get("shotCount")
+        if actual_shot_indices and isinstance(declared_shot_count, int) and len(actual_shot_indices) != declared_shot_count:
+            add_error(
+                "UNIT_SHOT_COUNT_MISMATCH",
+                f"引用计划声明 shotCount={declared_shot_count}，但提示词正文实际包含 {len(actual_shot_indices)} 个镜头块（{actual_shot_indices}）。",
+                uid,
+            )
+        valid_shot_set = set(actual_shot_indices) if actual_shot_indices else (
+            set(range(1, declared_shot_count + 1)) if isinstance(declared_shot_count, int) and declared_shot_count > 0 else set()
+        )
+        json_shots_by_token: dict[str, list[int]] = {}
+
         for ref in refs:
             tok = pick_reference_token(ref, body)
             if not tok:
@@ -462,6 +525,35 @@ def validate_episode(
                     f"引用计划声明了 {tok}（{ref.get('subject') or ref.get('assetId')}），但提示词正文未引用该标记。",
                     uid,
                 )
+
+            # Three-way shot-number parity check: JSON shots vs JSON shotNumbers vs prompt asset header
+            raw_shots = ref.get("shots")
+            raw_shot_nums = ref.get("shotNumbers")
+            shots_list = sorted({int(x) for x in raw_shots if isinstance(x, int)}) if isinstance(raw_shots, list) else None
+            shot_nums_list = sorted({int(x) for x in raw_shot_nums if isinstance(x, int)}) if isinstance(raw_shot_nums, list) else None
+            if shots_list is not None and shot_nums_list is not None and shots_list != shot_nums_list:
+                add_error(
+                    "JSON_SHOT_FIELD_MISMATCH",
+                    f"{tok} 在引用计划中 shots={shots_list} 与 shotNumbers={shot_nums_list} 不一致。",
+                    uid,
+                )
+            effective_json_shots = shot_nums_list if shot_nums_list is not None else shots_list
+            if effective_json_shots is not None:
+                json_shots_by_token[tok] = effective_json_shots
+                if valid_shot_set:
+                    oob = [s for s in effective_json_shots if s not in valid_shot_set]
+                    if oob:
+                        add_error(
+                            "SHOT_NUMBER_OUT_OF_RANGE",
+                            f"{tok} 在引用计划中声明了越界镜号 {oob}（本单元有效镜号为 {sorted(valid_shot_set)}）。",
+                            uid,
+                        )
+                if tok in prompt_declared_shots and prompt_declared_shots[tok] != effective_json_shots:
+                    add_error(
+                        "ASSET_SHOT_MISMATCH",
+                        f"{tok}（{ref.get('subject') or ref.get('assetId')}）适用镜号不一致：提示词资产表={prompt_declared_shots[tok]}，JSON引用计划={effective_json_shots}。",
+                        uid,
+                    )
 
             aid = ref.get("assetId")
             if not isinstance(aid, str) or not aid or aid not in assets_by_id:
@@ -588,6 +680,24 @@ def validate_episode(
                 f"提示词正文引用了 {otok}，但 referencePlan.assets 中缺少对应映射。",
                 uid,
             )
+
+        # Check every token cited inside a specific shot block is declared for that shot in JSON & asset header
+        for snum, used_toks in sorted(body_tokens_by_shot.items()):
+            for utok in sorted(used_toks):
+                declared_json = json_shots_by_token.get(utok)
+                if declared_json is not None and snum not in declared_json:
+                    add_error(
+                        "BODY_TOKEN_SHOT_UNDECLARED",
+                        f"镜头{snum}正文引用了 {utok}，但 JSON 引用计划仅声明其适用于镜头 {declared_json}。",
+                        uid,
+                    )
+                declared_hdr = prompt_declared_shots.get(utok)
+                if declared_hdr is not None and snum not in declared_hdr:
+                    add_error(
+                        "BODY_TOKEN_HEADER_UNDECLARED",
+                        f"镜头{snum}正文引用了 {utok}，但提示词资产表仅声明其适用于镜头 {declared_hdr}。",
+                        uid,
+                    )
 
         # Scene background per-unit hygiene
         if len(unit_scene_paths) == 0:

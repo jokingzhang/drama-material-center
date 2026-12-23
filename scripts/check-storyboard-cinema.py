@@ -19,6 +19,8 @@ checking video-shot-prompt-v2 prompts for cinematic craft and anti-PPT defects:
  12. LITERAL_FREEZE_RISK (WARN): Literal freeze/blur-prone action metaphors such as "化作一道光" or "定在半空"
  13. CHOPPY_FRAGMENTATION (WARN): Over-fragmented rapid short cuts (<2.5s) in non-combat/non-montage units
  14. FAKE_SPLIT_ONE_TAKE (FAIL): Prompt declares a full/continuous one-take ("全段一镜到底"/"全部为一个连续长镜头"/"不作为剪辑点") yet splits that continuous take into multiple ### sub-blocks or "进度N" headings
+ 15. DIALOGUE_PACING_OVERLOAD & TIMING_SELF_CONTRADICTION (FAIL/WARN): Per-shot spoken dialogue character rate overload or explicit in-prose duration (e.g. "完整播放15秒语音") exceeding the shot's own duration
+ 16. DIRECTOR_INTENT (WARN): Explanations of a later reveal in model-facing prose
 """
 
 from __future__ import annotations
@@ -48,6 +50,43 @@ VOICE_ASSET_LINE_RE = re.compile(
 )
 DIALOGUE_QUOTE_RE = re.compile(r"[「“\"]([^」”\"\n]{2,})[」”\"]")
 SPEAKER_RE = re.compile(r"([\u4e00-\u9fff]{2,5})\s*[：:]\s*[「“\"]")
+SPOKEN_LINE_RE = re.compile(
+    r"([^\n：“”「」『』]{1,18})\s*[：:]\s*[「“\"]([^」”\"\n]{2,})[」”\"]"
+)
+NON_SPOKEN_PREFIX_RE = re.compile(r"(?:画面文字|字幕|文字|字样|显示|写着|标明|标注|按钮|标题|牌面)$")
+ZH_CHAR_RE = re.compile(r"[\u4e00-\u9fff0-9]")
+EXPLICIT_PLAY_DURATION_RE = re.compile(
+    r"(?:完整播放|完整录下|完整听完|播完|停留(?:清晰可读)?(?:约|足足)?|停顿|静默|沉默|悬停(?:足足)?)\s*([0-9]+(?:\.[0-9]+)?|[一二两三四五六七八九十]+)\s*秒"
+)
+
+
+def parse_zh_or_num_seconds(raw: str) -> float | None:
+    try:
+        return float(raw)
+    except ValueError:
+        pass
+    digits = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+    if raw == "十":
+        return 10.0
+    if "十" in raw:
+        left, right = raw.split("十", 1)
+        tens = digits.get(left, 1) if left else 1
+        ones = digits.get(right, 0) if right else 0
+        return float(tens * 10 + ones)
+    if raw in digits:
+        return float(digits[raw])
+    return None
+
+
+def extract_spoken_dialogue_lines(picture: str) -> list[tuple[str, str]]:
+    lines: list[tuple[str, str]] = []
+    for m in SPOKEN_LINE_RE.finditer(picture):
+        prefix = m.group(1).strip()
+        quote = m.group(2).strip()
+        if NON_SPOKEN_PREFIX_RE.search(prefix):
+            continue
+        lines.append((prefix, quote))
+    return lines
 
 META_LEAK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("情境映射代码(E01-E15)", re.compile(r"(?<![A-Za-z0-9])E(?:0[1-9]|1[0-5])(?![A-Za-z0-9])")),
@@ -58,6 +97,11 @@ META_LEAK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("导演评审元注释(P06-B)", re.compile(r"(?:之所以这样写|上次失败|为了防止模型|防止模型误解|避免模型误解|仅供内部参考)")),
 ]
 
+DIRECTOR_INTENT_RE = re.compile(
+    r"(?:保留|留足|制造|营造|维持|藏住|保持)(?:剧情|身份|能力|底牌|反转)?悬念"
+    r"|(?:留到|留待|等到|放到)(?:后面|后续|正叙|下集|下一集|后文|后半段)(?:再|才)?(?:揭晓|揭露|揭开|交代|解释)"
+    r"|为(?:后面|后续|正叙|下集|下一集|后文|后半段)(?:埋下?伏笔|做铺垫)"
+)
 NEGATIVE_PROHIBITION_RE = re.compile(r"(?:不要|切勿|切忌|禁止|严禁|不许|不准|不得|不允许|别让|别把|别再)")
 LITERAL_FREEZE_RE = re.compile(r"(?:化作一道光|化作残影|化作烟雾|定在半空|仿佛一切静止|时间仿佛静止|子弹时间|升格慢放)")
 FULL_ONE_TAKE_DECL_RE = re.compile(r"(?:全部为一个连续长镜头|全段一镜到底|全段为一个连续长镜头|不作为剪辑点)")
@@ -109,16 +153,22 @@ PROFILES: dict[str, dict[str, float]] = {
         "ppt_warn_sec": 7.0,
         "ppt_fail_sec": 10.0,
         "max_static_ratio": 0.70,
+        "cps_warn": 4.0,
+        "cps_fail": 4.8,
     },
     "punchy": {
         "ppt_warn_sec": 6.0,
         "ppt_fail_sec": 8.0,
         "max_static_ratio": 0.55,
+        "cps_warn": 4.3,
+        "cps_fail": 5.0,
     },
     "restrained": {
         "ppt_warn_sec": 10.0,
         "ppt_fail_sec": 14.0,
         "max_static_ratio": 0.85,
+        "cps_warn": 3.6,
+        "cps_fail": 4.4,
     },
 }
 
@@ -355,6 +405,16 @@ def check_unit(
                 Issue("FAIL", "META_LEAK", unit_name, f"检测到{label}泄漏进视频模型正文：「{m.group(0).strip()}」。内部规划词不得写入执行正文。")
             )
 
+    # Check the headers and asset descriptions too. A speaker or a visible
+    # sign can legitimately use these words. Never rewrite the source.
+    for number, line in enumerate(unit.raw_text.splitlines(), 1):
+        match = DIRECTOR_INTENT_RE.search(strip_dialogue(re.sub(r"『[^』]*』", "", line)))
+        if match:
+            issues.append(Issue(
+                "WARN", "DIRECTOR_INTENT", f"{unit_name}:{number}",
+                f"「{match[0]}」可能是导演说明。请移出创作意图，改写为当前可见动作、声音或切出状态。",
+            ))
+
     # 3. Shot-level checks
     static_count = 0
     dialogue_count = 0
@@ -486,6 +546,48 @@ def check_unit(
                     f"检测到高风险字面停帧/糊影词「{m_freeze.group(0)}」，模型易真的定住或糊成光团黑影；建议改为清晰物理位移轨迹、落点刹停或“闪一帧冲击，一闪即过”。",
                 )
             )
+
+        # 3e-4. Per-shot dialogue pacing & performance headroom check
+        spoken_lines = extract_spoken_dialogue_lines(shot.picture)
+        if spoken_lines and shot.duration > 0:
+            zh_chars = sum(len(ZH_CHAR_RE.findall(q)) for _, q in spoken_lines)
+            cps = zh_chars / shot.duration
+            est_speech = zh_chars / 3.8 + max(0, len(spoken_lines) - 1) * 0.35
+            headroom = shot.duration - est_speech
+            if zh_chars >= 12:
+                if cps > profile_cfg["cps_fail"]:
+                    issues.append(
+                        Issue(
+                            "FAIL",
+                            "DIALOGUE_PACING_OVERLOAD",
+                            loc,
+                            f"单镜 {shot.duration:.1f}s 塞入 {zh_chars} 字对白（均速 {cps:.2f} 字/秒，超出 {profile_cfg['cps_fail']:.1f} 字/秒硬上限，预计净发声即需 {est_speech:.1f}s），缺少停顿与表演空间；请扩充本镜时长或拆镜（禁止删改已确认台词）。",
+                        )
+                    )
+                elif cps > profile_cfg["cps_warn"] or (
+                    (has_blocking or has_business) and cps > 3.6 and headroom < 0.8
+                ):
+                    issues.append(
+                        Issue(
+                            "WARN",
+                            "DIALOGUE_PACING_OVERLOAD",
+                            loc,
+                            f"单镜 {shot.duration:.1f}s 含 {zh_chars} 字对白（均速 {cps:.2f} 字/秒，预计发声 {est_speech:.1f}s，剩余动作/表演仅约 {headroom:.1f}s），语速与表演余量偏紧；建议调宽时长或顺延动作。",
+                        )
+                    )
+
+        # 3e-5. Explicit in-prose duration exceeding the shot's own duration
+        for m_dur in EXPLICIT_PLAY_DURATION_RE.finditer(non_dialogue_pic + "\n" + strip_dialogue(shot.sound)):
+            val = parse_zh_or_num_seconds(m_dur.group(1))
+            if val is not None and val > shot.duration + 0.15:
+                issues.append(
+                    Issue(
+                        "FAIL",
+                        "TIMING_SELF_CONTRADICTION",
+                        loc,
+                        f"正文要求「{m_dur.group(0)}」（{val:.1f}s），已超过本镜实际分配时长 {shot.duration:.1f}s；请先拉足本镜时长或修正自相矛盾的时间写法。",
+                    )
+                )
 
     # 3e. Consecutive flat identical shots within unit
     for i in range(len(shot_meta_seq) - 2):

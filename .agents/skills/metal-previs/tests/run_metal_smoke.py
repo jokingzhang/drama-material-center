@@ -212,6 +212,83 @@ def trial(output):
         "TEST-U01-3D-MOTION-v01.mp4", "TEST-FULL-U02-MOTION-v01.mp4"}
     print("Both styles, matching cameras, partial cut, both streams, AAC copy, player links, unit frame identity and no overwrite OK")
 
+    # Exercise the real Metal freeze, selective rotation, moving lens and review-only text.
+    before = published()
+    one = dict(title="测试长镜头", singleTake=True, shots=[dict(start=0, title="举手")], fps=60, frames=60,
+               cues=[dict(id=k, frame=f, note=k) for k,f in [
+                   ("TARGET",0), ("HOLD",15), ("TURN",22), ("BACK",34), ("END",45), ("OBSERVE",50)]],
+               reviewLabels=[dict(text="稍早 · 检查", **{"from":"END","until":"OBSERVE"})])
+    for invalid in [dict(singleTake="true"), dict(shots=plan["shots"]), dict(reviewLabels=[
+            {"from":"NOT_FOUND","text":"无效"}]), dict(reviewLabels=[{"from":"END","until":"TURN","text":"无效"}]),
+            dict(reviewLabels=[{"from":"END","text":"a"},{"from":"OBSERVE","text":"b"}])]:
+        timeline.write_text(json.dumps({**one, **invalid}))
+        run("check", fail=True, expected="预演中止")
+    timeline.write_text(json.dumps(one))
+    (base / "source/scene.h").write_text(r'''
+#include "timeline.h"
+#include "geometry.h"
+#include "motion.h"
+#include "motion_checks.h"
+#include "lettering.h"
+void initWorld() {}
+Params scene(int f, float, float aspect) {
+    using namespace previs_cue;
+    auto t = motion::freezeRewind(f,FPS,F_HOLD,F_TURN,F_BACK,F_END,F_TARGET);
+    V hand = vec(-.23f, .94f+t.world, 0);
+    V tip = pointingHand(hand,up,-X,1.f,mat(.8,.65,.43));
+    require(tip.y > hand.y+.15f && tip.x<hand.x,"Pointing direction changed");
+    size_t first=vs.size();
+    V p=vec(.16f,1.23f,0);
+    V right=turn(X,1.02f*(1-t.turn)), normal=cross3(right,up);
+    block(p,vec(.232f,.112f,.018f),.012f,mat(.02,.066,.092),right,up,normal);
+    static const SurfaceText title("归来");
+    title.draw(p+.019f*normal,right,up,.385f,mat(1,.84,.6,1.6f));
+    static motion::FreezeCheck freeze;
+    if(t.frozen) freeze.verify(vs,{first,vs.size()},f>=F_TURN);
+    return camera(vec(t.camera*.26f,1.1f,1.8f),up*1.11f,39,aspect);
+}
+''')
+    diagnostics = run("check")
+    assert diagnostics["cuesWithoutDirectUse"] == []
+    assert diagnostics["reviewLabels"][0]["start"] == 45
+    run("check", "--style", "L1", fail=True, expected="单档场景")
+    subprocess.run(["ffmpeg", "-v", "error", "-n", "-i", root / "test.m4a", "-t", "1",
+                    "-c:a", "aac", root / "one.m4a"], check=True)
+    run("export","--take","one","--stem","TEST-ONLY","--version","v02","--audio","one.m4a","--internal")
+    folder = base / "one"
+    report = json.loads((folder / "report.json").read_text())
+    assert report["checks"]["continuousViewing"] == "PENDING"
+    assert report["checks"]["listening"] == "PENDING"
+    assert report["cameraTrace"]["samples"] == 60
+    assert report["cameraTrace"]["largestSteps"]["eyeMeters"]["delta"] > 0
+    assert [o["purpose"] for o in report["outputs"]] == ["motion","review"]
+    assert [o["reviewOverlay"] for o in report["outputs"]] == [False,True]
+    assert published() == before and len(link_check(folder)["shots"]) == 1
+    motion, review = [root / o["path"] for o in report["outputs"]]
+    assert motion.parent == review.parent == folder
+    assert audio_hash(review) == audio_hash(root / "one.m4a")
+    decoded_frames(motion,60,60)
+    decoded_frames(review,60,60,True)
+    # Verify the actual decoded lower corner, not only the label metadata.
+    def bright(path):
+        pixels = subprocess.check_output(["ffmpeg", "-v","error","-i",path,"-an",
+            "-vf","crop=400:120:880:600,format=gray","-f","rawvideo","-"])
+        return {f for f in range(60) if max(pixels[48000*f:48000*(f+1)])>220}
+    assert not bright(motion)
+    assert bright(review) == set(range(45,50))
+    # The lettering on the prop stays in both editions, legible at the front-facing pose.
+    for path in (motion,review):
+        samples = subprocess.check_output(["ffmpeg","-v","error","-i",path,"-an",
+            "-vf",r"select=eq(n\,34),crop=310:120:530:220,format=gray",
+            "-fps_mode","passthrough","-frames:v","1","-f","rawvideo","-"])
+        assert len(samples)==310*120 and sum(v>220 for v in samples)>500
+    run("preview","--take","label","--range","43:51","--review-overlay")
+    label = link_check(base/"label")
+    assert label["sources"][0]["src"] == "review.mp4"
+    assert [c["localFrame"] for c in label["cues"]] == [2,7]
+    assert published() == before
+    print("Single take, independently timed geometry, camera evidence, label frame range, clean reference and internal outputs OK")
+
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)

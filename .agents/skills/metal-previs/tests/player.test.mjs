@@ -144,6 +144,29 @@ test('unit files download independently without changing the master clock', () =
   assert.equal(p.frame(),120);
 });
 
+test('action markers seek local frames without adding cuts, also during source switching', () => {
+  assert.equal(load().cue.hidden,true);
+  const p=load({shots:[{start:0,title:'长镜头'}],cues:[
+    {id:'LIFT',frame:100,localFrame:0,note:'抬手'},
+    {id:'TURN',frame:127,localFrame:27,note:'转动 <物件>'}
+  ]});
+  assert.equal(p.cue.hidden,false);
+  assert.equal(p.cards.length,1);
+  p.loop.onclick();
+  p.cue.value=p.cue.children[1].value;
+  p.cue.onchange();
+  assert.equal(p.frame(),27);
+  assert.equal(p.video.paused,true);
+  assert.equal(p.loop['aria-pressed'],'false');
+  p.version.value='1';
+  p.version.onchange();
+  p.cue.value=p.cue.children[0].value;
+  p.cue.onchange();
+  p.video.onloadedmetadata();
+  assert.equal(p.frame(),0);
+  assert.equal(p.video.paused,true);
+});
+
 test('media paths are relative and local', () => {
   for(const src of ['https://example.test/vid.mp4', 'javascript:alert(1)', '//remote/', '/abs.mp4', '\\bad']) {
     assert.throws(() => load({sources:[{src,label:'测试'}]}),/相对路径/);

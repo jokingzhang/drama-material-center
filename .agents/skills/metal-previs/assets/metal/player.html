@@ -19,6 +19,7 @@ header,nav { justify-content:space-between; gap:12px; margin-bottom:16px }
 h1 { font-size:clamp(20px,3vw,26px); margin:0 0 3px; overflow-wrap:anywhere }
 small,output,time { color:var(--muted); font:12px/1.6 ui-monospace,Menlo,monospace }
 output { color:var(--accent); white-space:nowrap }
+#cue { max-width:min(28em,72vw); text-overflow:ellipsis }
 button,a,select {
   color:inherit; font:inherit; text-decoration:none; cursor:pointer;
   border:1px solid var(--edge); border-radius:7px; background:#192329;
@@ -71,6 +72,9 @@ video { display:block; margin:0 auto 14px; width:100%; aspect-ratio:var(--shape)
           <button id="prev" title="方向左键">上一帧</button>
           <button id="next" title="方向右键">下一帧</button>
           <button id="loop" aria-pressed="false">单镜循环</button>
+          <select id="cue" aria-label="跳到动作并暂停" hidden>
+            <option value="">定位动作</option>
+          </select>
         </div>
         <output id="frame" aria-label="当前帧和时间"></output>
       </nav>
@@ -84,7 +88,7 @@ video { display:block; margin:0 auto 14px; width:100%; aspect-ratio:var(--shape)
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-const {title,width,height,fps,frames,shots,sources,strip,unitDownloads=[]} = JSON.parse(el('config').textContent);
+const {title,width,height,fps,frames,shots,sources,strip,unitDownloads=[],cues=[]} = JSON.parse(el('config').textContent);
 const video = el('film'), version = el('version'), speed = el('speed');
 const local = path => {
   if (typeof path !== 'string' || !path || path.trim() !== path ||
@@ -145,6 +149,20 @@ function go(f, play) {
   });
   show(at);
 }
+const cueMenu = el('cue');
+for (const {localFrame, note} of cues) {
+  const option = document.createElement('option');
+  option.value = String(localFrame);
+  option.textContent = seconds(localFrame) + ' · ' + note;
+  cueMenu.appendChild(option);
+}
+cueMenu.hidden = cues.length === 0;
+cueMenu.onchange = () => {
+  if (!cueMenu.value) return;
+  setLoop(-1);
+  go(Number(cueMenu.value),false);
+  cueMenu.value = '';
+};
 const cards = shots.map(({start,title},i) => {
   const button = document.createElement('button');
   const preview = document.createElement('b'), image = document.createElement('img');

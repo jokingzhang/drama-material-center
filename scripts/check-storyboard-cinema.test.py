@@ -24,6 +24,37 @@ def write_temp_prompt(tmpdir: Path, name: str, content: str) -> Path:
 
 
 class CinemaGateTests(unittest.TestCase):
+    def test_director_intent_in_assets_atmosphere_and_shot_prose_only_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = write_temp_prompt(Path(td), "U01.md", """
+**人物资产：**
+- {{Mixed 1}}｜演员｜保留悬念
+[整体场景与氛围]
+门边暗影（藏住身份悬念）。
+【多分镜时间轴】
+### 0.0s–2.0s｜镜头1：为下集埋下伏笔
+**景别与镜头运动：** 中景横移。
+**画面与动作：** 她转向窗边（将悬念留到正叙揭晓）。
+**光影表现：** 灯光掠过玻璃。
+**音效：** 玻璃轰响。
+""")
+            notes = [i for i in mod.run_check([p])["issues"] if i["code"] == "DIRECTOR_INTENT"]
+            self.assertEqual([i["location"] for i in notes], [f"U01.md:{n}" for n in (2, 4, 6, 8)])
+            self.assertTrue(all(i["severity"] == "WARN" for i in notes))
+
+    def test_intent_check_protects_dialogue_screen_text_and_real_constraints(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = write_temp_prompt(Path(td), "U01.md", """
+**总时长：4秒｜画幅：16:9｜不要背景音乐，不要字幕**
+【多分镜时间轴】
+### 0.0s–4.0s｜镜头1：抬眼
+**景别与镜头运动：** 近景缓推。
+**画面与动作：** 她手指停在桌沿。小乔：“留到正叙揭晓。”画面文字：「保留悬念」。书面文字：『为下集埋伏笔』。
+**光影表现：** 暖光映着黑色瞳孔。
+**音效：** 细雨敲窗。
+""")
+            self.assertNotIn("DIRECTOR_INTENT", [i["code"] for i in mod.run_check([p])["issues"]])
+
     def test_offscreen_voice_credit_is_not_a_visual_appearance(self) -> None:
         cases = [
             ("声音", "{{Mixed 2}}", "黑帘合拢。沈倦：「谢谢你。」", "中景缓推。", False),

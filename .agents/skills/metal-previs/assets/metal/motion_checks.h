@@ -2,6 +2,43 @@
 // Optional CPU helpers. Include from scene.h, after render.mm defines V and Params.
 namespace motion {
 
+struct VertexRange {
+    size_t first, past;   // [first,past), measured before and after drawing one prop
+};
+
+// One instance per freeze. Compare XYZ in fixed vertex order against the first
+// sampled frame, so a partial render checks only its own window. The optional
+// prop must have stable bounds even while it is still. Camera and shading are free.
+class FreezeCheck {
+    std::vector<V> reference;
+    VertexRange bounds{};
+public:
+    void verify(const std::vector<Vertex>& mesh, VertexRange prop = {}, bool allowTurn = false) {
+        require(!mesh.empty() && mesh.size()%3 == 0, "Freeze check needs complete triangles");
+        bool none = prop.first == 0 && prop.past == 0;
+        require(none ? !allowTurn :
+                (prop.first < prop.past && prop.past <= mesh.size() &&
+                 prop.past-prop.first < mesh.size() && prop.first%3 == 0 && prop.past%3 == 0),
+                "Invalid freeze exception range");
+        if (reference.empty()) {
+            for (const auto &v : mesh) require(finite3(v.p), "Non-finite freeze baseline");
+            bounds = prop;
+            reference.reserve(mesh.size());
+            for (const auto &v : mesh) reference.push_back(v.p);
+            return;
+        }
+        require(reference.size() == mesh.size() && bounds.first == prop.first && bounds.past == prop.past,
+                "Mesh size or prop bounds changed during freeze");
+        constexpr float tolerance = 1.e-6f; // metres
+        for (size_t i = 0; i < mesh.size(); ++i) {
+            require(finite3(mesh[i].p), "Non-finite vertex during freeze");
+            if (allowTurn && i >= bounds.first && i < bounds.past) continue;
+            require(simd_length_squared(mesh[i].p-reference[i]) <= tolerance*tolerance,
+                    "Moving vertex during freeze");
+        }
+    }
+};
+
 // Metres between two finite capsule axes minus their radii. Zero means contact.
 // Coincident endpoints describe a sphere. This measures one instant only.
 inline float capsuleGap(V a, V b, float ra, V c, V d, float rb) {

@@ -119,7 +119,13 @@ def validate_prompt_format(body, lock):
             raise ValueError('Conflicting output orientation in prompt')
 
 
-def validate_task(project, task):
+def is_direct_prompt(task):
+    # A detached text node still requires a third prompt readback. Kling 4.5
+    # has its own pre-existing textless path and evidence format.
+    return task.get('connectTextNode') is False and 'textNodeId' not in task and not is_kling45(task)
+
+
+def validate_task(project, task, *, require_binding=False):
     lock = load_lock(project)
     if not isinstance(task, dict):
         raise ValueError('Task must be a JSON object')
@@ -136,10 +142,13 @@ def validate_task(project, task):
         raise ValueError('Task orientation conflicts with the project lock')
     if not unique_strings(task.get('mediaNodeIds')):
         raise ValueError('mediaNodeIds must be a unique array')
-    if not isinstance(task.get('connectTextNode', True), bool):
+    connect_text = task.get('connectTextNode', True)
+    if not isinstance(connect_text, bool):
         raise ValueError('connectTextNode must be a boolean')
     if task.get('textNodeId') in task['mediaNodeIds']:
         raise ValueError('textNodeId cannot be a media input')
+    if not connect_text and task.get('textList'):
+        raise ValueError('Omit textList when connectTextNode=false')
     mode = task.get('modeType', 'mixed2video')
     if mode not in ('mixed2video', 'text2video', 'frames2video'):
         raise ValueError('Unsupported video input mode')
@@ -153,6 +162,19 @@ def validate_task(project, task):
     if task.get('localPublicationVerified') is not True:
         raise ValueError('Formal index, local API and page verification required before creation')
     dialogue = validate_dialogue(project, task, body)
+    # A local check can precede node creation. Skipping a text input at
+    # execution must be deliberate, never inferred from a missing node ID.
+    if is_direct_prompt(task):
+        if task.get('model') not in ('Seedance 2.6', 'star-video2.6') or mode != 'mixed2video':
+            raise ValueError('connectTextNode=false without textNodeId requires Seedance 2.6 mixed2video')
+        media_types = task.get('mediaTypes')
+        if (not isinstance(media_types, dict) or set(media_types) != set(task['mediaNodeIds'])
+                or any(kind not in ('image', 'video', 'audio') for kind in media_types.values())):
+            raise ValueError('Complete mediaTypes with only media inputs required when connectTextNode=false')
+    elif not nonempty_string(task.get('textNodeId')) and (
+            task.get('connectTextNode') is True or (not connect_text and 'textNodeId' in task)
+            or (require_binding and not is_kling45(task))):
+        raise ValueError('textNodeId is required for this model')
     sound = task.get('enableSound', 'on')
     if sound not in ('on', 'off'):
         raise ValueError('enableSound must be on or off')
@@ -356,14 +378,12 @@ def supports_enable_sound(model):
 def video_inputs(task):
     """A standalone text node still supplies the independent prompt readback."""
     text_id = task.get('textNodeId')
-    if not nonempty_string(text_id) and not is_kling45(task):
-        raise ValueError('textNodeId is required for this model')
     link_text = nonempty_string(text_id) and task.get('connectTextNode', True)
     return ([text_id] if link_text else []) + task['mediaNodeIds']
 
 
 def preflight(project, task):
-    lock, body = validate_task(project, task)
+    lock, body = validate_task(project, task, require_binding=True)
     expected_incoming = set(video_inputs(task))
     has_text_node = nonempty_string(task.get('textNodeId'))
     text = cli(['node', task['textNodeId'], '-p', task['projectUuid']]) if has_text_node else None
@@ -411,7 +431,7 @@ def preflight(project, task):
     ids = [x['nodeId'] for x in media]
     if len(ids) != len(set(ids)) or set(ids) != set(task['mediaNodeIds']):
         raise ValueError('Actual media references differ')
-    if is_wan3(task) or is_magi2(task) or task.get('modeType') == 'frames2video':
+    if is_wan3(task) or is_magi2(task) or task.get('modeType') == 'frames2video' or is_direct_prompt(task):
         for kind in ('image', 'audio', 'video'):
             if any(task['mediaTypes'][ref['nodeId']] != kind for ref in params.get(kind + 'List', [])):
                 raise ValueError('Actual media types differ from local audio audit')
@@ -439,7 +459,8 @@ def preflight(project, task):
     if frames and [x['nodeId'] for x in params.get('imageList', [])] != [x['nodeId'] for x in frames]:
         raise ValueError('Actual first/last image order differs')
     validate_remote_frames(task, frames, params)
-    return {'projectLock': lock, 'threePromptSha256': [hashlib.sha256(x.encode()).hexdigest() for x in bodies],
+    hash_key = 'twoPromptSha256' if is_direct_prompt(task) else 'threePromptSha256'
+    return {'projectLock': lock, hash_key: [hashlib.sha256(x.encode()).hexdigest() for x in bodies],
             'settings': expected, 'mediaAndEdges': 'PASS', 'audioReferences': audio,
             'frameReferences': frames}
 
@@ -462,7 +483,7 @@ def main():
         print(json.dumps({'status': 'PASS', 'dimensions': probe, 'lock': lock}, ensure_ascii=False)); return
     task_path = project_file(args.project_dir, args.task)
     task = read_json(task_path.read_text(encoding='utf-8'))
-    lock, body = validate_task(args.project_dir, task)
+    lock, body = validate_task(args.project_dir, task, require_binding=args.action != 'check')
     if args.action == 'check':
         print(json.dumps({'status': 'PASS', 'projectLock': lock,
                           'audioReferences': validate_audio_references(args.project_dir, task)}, ensure_ascii=False)); return

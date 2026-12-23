@@ -1,4 +1,4 @@
-// Build with clang++ -std=c++17 -O3 -fobjc-arc render.mm -framework Foundation -framework Metal -o render
+// Build with clang++ -std=c++17 -O3 -fobjc-arc render.mm -framework Foundation -framework Metal -framework CoreText -framework CoreGraphics -o render
 // Run from the scene directory. Only tightly packed RGBA8 frames go to stdout.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -86,6 +86,8 @@ Params camera(V eye, V target, float verticalFovDegrees, float aspect,
 }
 
 #include "scene.h"
+#include "timeline.h"
+#include "review.h"
 
 static void metalCheck(bool ok, NSError *error, const char *message) {
     if (!ok) throw runtime_error(error ? error.localizedDescription.UTF8String : message);
@@ -154,6 +156,11 @@ static void render(int w, int h, int fps, int first, int stop, int samples) {
     auto depthState = [device newDepthStencilStateWithDescriptor:state];
 
     vector<uint8_t> pixels(size_t(w)*h*4);
+#ifdef PREVIS_HAS_LABELS
+    ReviewLabel review;
+    bool showLabels=!getenv("MOTION_ONLY");
+#endif
+    bool trace=getenv("PREVIS_CAMERA_TRACE")!=nullptr;
     id<MTLBuffer> mesh = nil;
     initWorld();
     for (int f=first; f<stop; ++f) @autoreleasepool {
@@ -162,6 +169,9 @@ static void render(int w, int h, int fps, int first, int stop, int samples) {
         require(finite3(u.eye) && finite3(u.target) && simd_length(u.forward) > .999f &&
                 u.lens.x > 0 && u.lens.y > 0 && u.eye.y > 0, "Scene returned an invalid camera");
         require(vs.size()%3 == 0, "Incomplete mesh triangle");
+        if (trace)
+            fprintf(stderr,"CAM %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n",
+                    f,u.eye.x,u.eye.y,u.eye.z,u.forward.x,u.forward.y,u.forward.z,u.lens.x,u.lens.z);
         size_t bytes = vs.size()*sizeof(Vertex);
         if (bytes) {
             if (!mesh || mesh.length < bytes)
@@ -235,6 +245,9 @@ static void render(int w, int h, int fps, int first, int stop, int samples) {
         [cmd waitUntilCompleted];
         metalCheck(cmd.status == MTLCommandBufferStatusCompleted, cmd.error, "GPU render failed");
         [output getBytes:pixels.data() bytesPerRow:size_t(w)*4 fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+#ifdef PREVIS_HAS_LABELS
+        if (showLabels) review.draw(pixels,w,h,f);
+#endif
         require(fwrite(pixels.data(),1,pixels.size(),stdout) == pixels.size(), "Error writing RGBA stream");
     }
     require(fflush(stdout) == 0, "Cannot flush RGBA stream");

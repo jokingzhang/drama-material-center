@@ -23,7 +23,8 @@ GATE = REPO / "scripts/video-format-gate.py"
 FORMAT = runpy.run_path(str(GATE))
 FILES = ("render.mm", "stage.metal", "geometry.h", "scene.h", "timeline.json", "player.html")
 BUILD = ["clang++", "-std=c++17", "-fobjc-arc", "-O3", "render.mm",
-         "-framework", "Foundation", "-framework", "Metal", "-o", "render"]
+         "-framework", "Foundation", "-framework", "Metal", "-framework", "CoreText",
+         "-framework", "CoreGraphics", "-o", "render"]
 
 
 def require(condition, message):
@@ -72,8 +73,11 @@ def write_json(path, data):
 
 
 def sha(path):
+    digest = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def snapshot(src, dest):
@@ -94,6 +98,9 @@ def timeline(path, need_units=False):
     for k in ("fps", "frames"):
         require(type(plan[k]) is int and plan[k] > 0, f"{k} 必须为正整数")
     require(isinstance(plan["shots"], list) and plan["shots"], "需要至少一个镜头")
+    require(type(plan.get("singleTake", False)) is bool, "singleTake 必须是布尔值")
+    if plan.get("singleTake"):
+        require(len(plan["shots"]) == 1, "一镜到底只能有一个镜头，镜内动作写入 cues")
     prev = -1
     for shot in plan["shots"]:
         require(isinstance(shot, dict), "每镜应使用包含 start 和 title 的对象")
@@ -120,6 +127,7 @@ def timeline(path, need_units=False):
                 f"动作标记越界或乱序 {cue['id']}")
         require(FORMAT["nonempty_string"](cue["note"]), "写明标记对应的可见变化")
         prev = f
+    review_labels(plan)
     units = plan.get("units", [])
     require(isinstance(units, list) and (units or not need_units), "按单元输出需要非空 units 数组")
     cursor = 0
@@ -140,6 +148,40 @@ def timeline(path, need_units=False):
     return plan
 
 
+def review_labels(plan):
+    """Resolve review-only captions from existing cue IDs, never from a second clock."""
+    frames = {c["id"]: c["frame"] for c in plan.get("cues", [])}
+    labels = plan.get("reviewLabels", [])
+    require(isinstance(labels, list), "reviewLabels 必须为数组")
+    result = []
+    for label in labels:
+        require(isinstance(label, dict) and {"from", "text"} <= label.keys()
+                and label.keys() <= {"from", "until", "text"}, "审片角标需要 from、text，可选 until")
+        for k in ("from", "until"):
+            if k in label:
+                require(isinstance(label[k], str) and label[k] in frames, f"角标 {k} 需引用已有动作标记")
+        start = frames[label["from"]]
+        end = frames[label["until"]] if "until" in label else plan["frames"]
+        text = label["text"]
+        require(FORMAT["nonempty_string"](text) and text.isprintable(), "角标须为可显示的单行文字")
+        require(start < end and (not result or result[-1]["stop"] <= start), "角标须按时间排列且时段不重叠")
+        result.append(dict(start=start, stop=end, text=text))
+    return result
+
+
+def cue_diagnostics(src, plan):
+    """Hints only: an unused name may be an observation point, not an animation driver."""
+    ids = {c["id"] for c in plan.get("cues", [])}
+    used = {l[k] for l in plan.get("reviewLabels", []) for k in ("from", "until") if k in l}
+    for file in [src / "render.mm", *src.glob("*.h")]:
+        if file.name == "timeline.h":
+            continue
+        code = inside(src, file.name).read_text(encoding="utf-8")
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", code, flags=re.S)
+        used.update(re.findall(r"\b[FT]_([A-Z][A-Z0-9_]*)\b", code))
+    return sorted(ids - used)
+
+
 def schedule(plan):
     starts = [s["start"] for s in plan["shots"]] + [plan["frames"]]
     header = """#pragma once
@@ -155,6 +197,13 @@ inline int shotAt(int frame) {
             key = cue["id"]
             header += f"constexpr int F_{key} = {cue['frame']};\nconstexpr float T_{key} = F_{key}/float(FPS);\n"
         header += "}\n"
+    labels = review_labels(plan)
+    if labels:
+        header += "constexpr struct { int start, stop; const char *text; } REVIEW_LABELS[] = {\n"
+        for l in labels:
+            literal = json.dumps(l["text"], ensure_ascii=False)
+            header += f"    {{{l['start']}, {l['stop']}, {literal}}},\n"
+        header += "};\n#define PREVIS_HAS_LABELS 1\n"
     return header
 
 
@@ -210,18 +259,45 @@ def select_style(src, plan, requested):
         require(plan["style"] in STYLES, "时间线 style 只能选 L1 或 L2")
     if not dual:
         require(requested is None and "style" not in plan,
-                "旧快照未声明双档支持，先在新作业接入两套几何和共用机位，或省略 --style 原样复现")
+                "单档场景请省略 --style 和时间线 style，直接使用源造型。切换 L1/L2 需要双档工程")
         return None
     style = requested if requested is not None else plan.get("style", "L1")
     require(style in STYLES, "仅支持 L1 或 L2")
     return style
 
 
-def encode(folder, size, first, stop, fps, shots, sound, preview, units=(), *, style=None):
+def camera_evidence(log, first, stop, shots):
+    """Flag the largest in-shot changes for inspection. Speed is not proof of a cut."""
+    rows = [line.split()[1:] for line in log.read_text().splitlines() if line.startswith("CAM ")]
+    if not rows:
+        return None
+    require(len(rows) == stop-first, "机位样本数与帧数不符")
+    cuts = {s["start"] for s in shots}
+    peaks = {}
+    for i, row in enumerate(rows):
+        frame, *values = row
+        current = list(map(float, values))
+        require(int(frame) == first+i and len(current) == 8 and all(map(math.isfinite, current)),
+                "机位记录缺失、错帧或无效")
+        if i and i not in cuts:
+            # Difference of two unit vectors gives a stable half-angle even near zero.
+            angle = 2 * math.asin(min(1, math.dist(prev[3:6], current[3:6]) / 2))
+            changes = dict(eyeMeters=math.dist(prev[:3], current[:3]), directionDegrees=math.degrees(angle),
+                           fovDegrees=abs(math.degrees(2 * (math.atan(prev[6])-math.atan(current[6])))),
+                           focusMeters=abs(prev[7]-current[7]))
+            for key, value in changes.items():
+                if value > peaks.get(key, {}).get("delta", 0):
+                    peaks[key] = dict(frame=i+first, localFrame=i, delta=value)
+        prev = current
+    return dict(samples=len(rows), largestSteps=peaks,
+                sha256=hashlib.sha256(json.dumps(rows).encode()).hexdigest())
+
+
+def encode(folder, size, first, stop, fps, shots, sound, preview, units=(), *, style=None, overlay=False):
     width, height = size
     sp.run(BUILD, cwd=folder, check=True)
     cmd = ["./render", str(width), str(height), str(fps), str(first), str(stop), "1" if preview else "4"]
-    motion = folder / "motion.mp4"
+    motion = folder / ("review.mp4" if preview and overlay else "motion.mp4")
     files = [motion]
     keys = sorted({s["start"] for s in shots} | {u["start"] for u in units})
     cut_times = ",".join(f"{f/fps:.9f}" for f in keys)
@@ -232,26 +308,46 @@ def encode(folder, size, first, stop, fps, shots, sound, preview, units=(), *, s
     ff = ["ffmpeg", "-n", "-nostdin", "-v", "error", "-xerror", "-f", "rawvideo", "-pix_fmt", "rgba",
           "-s", f"{width}x{height}", "-framerate", str(fps), "-i", "pipe:0"]
     scale = "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p"
-    ff += ["-vf", scale, *common, "-an", "-crf", "20" if preview else "17", motion]
-    with (folder / "render.log").open("xb") as log:
+    ff += ["-vf", scale, *common, "-an", "-crf", "20" if preview else "17"]
+
+    def render(path, log_name, review):
         env = os.environ.copy()
+        env["PREVIS_CAMERA_TRACE"] = "1"
+        if review:
+            env.pop("MOTION_ONLY", None)
+        else:
+            env["MOTION_ONLY"] = "1"
         if style is not None:
             require(style in STYLES, "仅支持 L1 或 L2")
             env["PREVIS_STYLE"] = style
-        with sp.Popen(cmd, cwd=folder, stdout=sp.PIPE, stderr=log, env=env) as gpu:
+        with (folder / log_name).open("xb") as log, sp.Popen(
+                cmd, cwd=folder, stdout=sp.PIPE, stderr=log, env=env) as gpu:
             try:
-                sp.run(ff, stdin=gpu.stdout, check=True)
+                sp.run([*ff, path], stdin=gpu.stdout, check=True)
             finally:
                 gpu.stdout.close()
-            require(gpu.wait() == 0, f"Metal 渲染失败，查看 {folder}/render.log")
+            require(gpu.wait() == 0, f"Metal 渲染失败，查看 {folder / log_name}")
+        return camera_evidence(folder / log_name, first, stop, shots)
+
+    camera = render(motion, "render.log", preview and overlay)
+    picture = motion
+    if overlay and not preview:
+        # A custom review pass may paint screen text, never change the camera/clock.
+        picture = folder / "review.mp4"
+        second = render(picture, "review.log", True)
+        require(camera == second, "审片与运动参考的机位轨迹不一致")
+        if not sound:
+            files.append(picture)
     if sound:
-        # Audition exactly the motion reference. Never run a second picture encode.
+        # Ordinary review copies reuse the exact video stream, with no second render.
         files.append(folder / "sound.mp4")
         audio = ["-c:a", "copy"] if sound[1] == "aac" else ["-c:a", "aac", "-b:a", "192k"]
-        sp.run(["ffmpeg", "-n", "-nostdin", "-v", "error", "-xerror", "-i", motion, "-i", sound[0],
+        sp.run(["ffmpeg", "-n", "-nostdin", "-v", "error", "-xerror", "-i", picture, "-i", sound[0],
                 "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-c:v", "copy",
                 *audio, "-movflags", "+faststart", files[-1]], check=True)
-    return files
+        if picture != motion:
+            picture.unlink()  # Unpublished intermediate created in this take.
+    return files, camera
 
 
 def check_clip(root, movie, frames, fps, audio, preview):
@@ -281,7 +377,8 @@ def split_units(root, folder, master, paths, plan, size):
     hashes = frame_hashes(master)
     require(len(hashes) == plan["frames"], "总览解码帧数不一致")
     files, records = [], []
-    for i, (unit, target) in enumerate(zip(plan["units"], paths, strict=True)):
+    require(len(plan["units"]) == len(paths), "单元与目标路径数不一致")
+    for i, (unit, target) in enumerate(zip(plan["units"], paths)):
         start, count = unit["start"], unit["frames"]
         clip = folder / f"unit-{i}.mp4"
         sp.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", "-ss", f"{start/fps:.9f}",
@@ -333,12 +430,25 @@ def run(args):
     preview = args.action == "preview"
     plan = timeline(inside(src, "timeline.json"), args.units)
     style = select_style(src, plan, getattr(args, "style", None))
+    labels = review_labels(plan)
+    renderer = inside(src, "render.mm").read_text(encoding="utf-8")
+    if labels:
+        require('#include "review.h"' in renderer and 'review.draw(' in renderer
+                and all(inside(src, f).is_file() for f in ("review.h", "lettering.h")),
+                "旧工程尚未接入 review.h，请先在新作业接入审片角标")
+    cue_notes = cue_diagnostics(src, plan)
     if args.action == "check":
         print(json.dumps(dict(size=size, style=style, fps=plan["fps"], frames=plan["frames"],
                               seconds=plan["frames"]/plan["fps"], shots=len(plan["shots"]),
                               cues=plan.get("cues", []), units=plan.get("units", []),
+                              reviewLabels=labels, cuesWithoutDirectUse=cue_notes,
                               reviewFrames=review_frames(plan)), ensure_ascii=False, indent=2))
         return
+    overlay = args.review_overlay or bool(labels and not preview)
+    if overlay and not labels:
+        require('getenv("MOTION_ONLY")' in renderer and '#include "review.h"' not in renderer,
+                "请先填写 reviewLabels，或使用已实现 MOTION_ONLY 开关的旧渲染器")
+    internal = preview or args.internal
     first, stop, shots = window(plan, args.span if preview else None)
     folder = run_dir / name(args.take)
     paths = []
@@ -354,10 +464,11 @@ def run(args):
         stem = name(args.stem)
         audio = input_track(root, args.audio, "audio", plan, size)
         compare = input_track(root, args.compare, "video", plan, size)
-        dest = inside(root, "library/视频/参考")
+        dest = folder if internal else inside(root, "library/视频/参考")
         paths = [dest / f"{stem}-MOTION-{args.version}.mp4"]
-        if audio:
-            paths.append(dest / f"{stem}-{args.version}.mp4")
+        if audio or overlay:
+            suffix = "-REVIEW" if overlay else ""
+            paths.append(dest / f"{stem}{suffix}-{args.version}.mp4")
         for unit in units:
             prefix = unit.get("stem", stem + "-" + unit["id"])
             targets.append(dest / f"{prefix}-MOTION-{args.version}.mp4")
@@ -367,16 +478,25 @@ def run(args):
         require(not any(p.exists() or p.is_symlink() for p in all_paths), "目标视频已存在，请另选版本")
     captured = snapshot(src, folder)
     (folder / "timeline.h").write_text(schedule(plan), encoding="utf-8")
-    files = encode(folder, size, first, stop, plan["fps"], shots, audio, preview, units, style=style)
+    files, camera = encode(folder, size, first, stop, plan["fps"], shots, audio, preview, units,
+                           style=style, overlay=overlay)
+    cues = [dict(c, localFrame=c["frame"]-first) for c in plan.get("cues", [])
+            if first <= c["frame"] < stop]
     config = dict(title=plan["title"], style=style, width=size[0], height=size[1], fps=plan["fps"],
-                  frames=stop - first, shots=shots)
+                  frames=stop - first, shots=shots, cues=cues)
     records, sources = [], []
     for i, movie in enumerate(files):
-        dims = check_clip(root, movie, config["frames"], plan["fps"], i == 1, preview)
+        has_audio = i == 1 and bool(audio)
+        dims = check_clip(root, movie, config["frames"], plan["fps"], has_audio, preview)
         require((dims["width"], dims["height"]) == size, "实测像素与渲染尺寸不符")
         path = movie if preview else paths[i]
-        records.append(dict(path=str(path.relative_to(root)), sha256=sha(movie), audio=i == 1))
-        label = "预览" if preview else ("带声版" if i else "无声参考")
+        is_review = i == 1 or (preview and overlay)
+        role = "review" if is_review else ("preview" if preview else "motion")
+        records.append(dict(path=str(path.relative_to(root)), sha256=sha(movie), audio=has_audio,
+                            purpose=role, reviewOverlay=is_review and overlay))
+        label = "预览" if preview else "无声参考"
+        if is_review:
+            label = "带声审片" if has_audio else "无声审片"
         sources.insert(0, (label, path, True))
     if compare:
         sources.append(("原版对照", compare[0], False))
@@ -387,17 +507,23 @@ def run(args):
     player(folder, config, files[0], sources)
     if not preview:
         dest.mkdir(parents=True, exist_ok=True)
-        for movie, target, record in zip(files + parts, paths + targets, records + unit_records, strict=True):
+        require(len(files + parts) == len(paths + targets) == len(records + unit_records), "输出清单不完整")
+        for movie, target, record in zip(files + parts, paths + targets, records + unit_records):
             # Publish only fully checked files. Exclusive create never replaces an earlier take.
             with movie.open("rb") as inp, target.open("xb") as out:
                 shutil.copyfileobj(inp, out)
             require(sha(target) == record["sha256"], "发布副本校验失败")
             movie.unlink()  # Only the just-generated staging file inside this new take.
+    points = {f-first for f in review_frames(plan) if first <= f < stop}
+    if camera:
+        for peak in camera["largestSteps"].values():
+            points.update([peak["localFrame"]-1, peak["localFrame"]])
     report = dict(config, scope=args.scope, first=first, stop=stop, outputs=records,
-                  units=unit_records, reviewFrames=[f-first for f in review_frames(plan) if first <= f < stop],
-                  cues=[dict(c, localFrame=c["frame"]-first) for c in plan.get("cues", [])
-                        if first <= c["frame"] < stop],
-                  materialType="record.production" if preview else "media.reference",
+                  units=unit_records, reviewFrames=sorted(points | {0, stop-first-1}),
+                  cameraTrace=camera, cuesWithoutDirectUse=cue_notes, reviewLabels=labels,
+                  materialType="record.production" if internal else "media.reference",
+                  checks=dict(decode="PASS", format="PASS", continuousViewing="PENDING",
+                              listening="PENDING" if audio else "N/A", downstream="NOT_TESTED"),
                   status="INTERNAL", playback="PENDING", humanReview="PENDING",
                   sourceHashes={f: sha(folder / f) for f in (*captured, "timeline.h")},
                   inputs={str(s[0].relative_to(root)): sha(s[0]) for s in (audio, compare) if s})
@@ -423,10 +549,13 @@ def main():
         if action == "check":
             continue
         p.add_argument("--take", required=True, help="新的编译和复核子目录")
+        p.add_argument("--review-overlay", action="store_true",
+                       help="预览审片角标，或导出旧工程自定义的 MOTION_ONLY 两版画面")
         if action == "preview":
             p.add_argument("--range", dest="span", help="起帧:终帧，含起点不含终点")
         else:
             p.add_argument("--stem", required=True, help="含稳定主体和用途的文件名前缀")
+            p.add_argument("--internal", action="store_true", help="完整分辨率，仅输出到本次 take，不写素材库")
             p.add_argument("--version", required=True)
             p.add_argument("--audio", help="项目内等长对拍音频或带声视频")
             p.add_argument("--compare", help="项目内同时间线的原版 MP4")

@@ -89,3 +89,15 @@ V palmBlock(V wrist, V forward, V normal, float closed, V4 color) {
     block(p,half,.025f+.024f*q,color,x,y,z);
     return p+y*half.y;
 }
+
+// L2 only. Attach to arm()'s reachable wrist. thumbSide points towards the actor's thumb.
+V pointingHand(V wrist, V direction, V thumbSide, float extension, V4 color) {
+    V z=norm3(direction), y=norm3(cross3(z,thumbSide)), x=cross3(y,z);
+    require(simd_length(x)>.99f,"Choose distinct pointing and thumb directions");
+    V palm=wrist+.048f*z;
+    block(palm,vec(.048f,.035f,.054f),.021f,color,x,y,z);
+    V joint=palm+.027f*x+.033f*z, tip=joint+z*(.016f+.085f*sat(extension));
+    linkBlock(joint,tip,.012f,color);
+    oval(tip,vec(.012f,.012f,.012f),color,0,12);
+    return tip;
+}
