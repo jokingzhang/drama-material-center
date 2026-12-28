@@ -78,7 +78,7 @@ Stage 1–2 按 [SOP 生成单元分级](../../../PRODUCTION_SOP.md#unit-complex
 ### 白模接入运动参考
 
 - 获准接入时按[白模交接检查](../metal-previs/references/design.md#handoff)核对目标单元、时长、原速观看记录和文件哈希。把无声运动版登记为 `media.reference`，按 `motion-reference` 写入该单元的 `referencePlan`。图片负责外观、光色与材质，白模负责机位、路径、节拍与遮挡，具名发声角色另接固定音色。审片声轨、抽帧和调度图不随片接入。
-- 沿用用户的[提示词接入方式](../../../docs/VIDEO-PRODUCTION-GATES.md#prompt-input)。指定直写且模型与模式受门禁支持时，只写视频节点正文，不接文本节点。仅授权建节点时，经门禁创建，回读正文、媒体顺序和实际入边后停止，不运行。
+- 严格执行[提示词接入方式](../../../docs/VIDEO-PRODUCTION-GATES.md#prompt-input)：**新建视频节点严禁挂载文本节点**，统一设 `"connectTextNode": false`，正文直接写入视频节点 `data.params.prompt`，视频入边只接计划内媒体（如需画布旁读稿仅可放不连线的独立文本节点）。仅授权建节点时，经门禁创建，回读正文、媒体顺序和实际入边后停止，不运行。
 
 ---
 

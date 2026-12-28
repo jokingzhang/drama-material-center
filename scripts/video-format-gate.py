@@ -162,11 +162,9 @@ def validate_task(project, task, *, require_binding=False):
     if task.get('localPublicationVerified') is not True:
         raise ValueError('Formal index, local API and page verification required before creation')
     dialogue = validate_dialogue(project, task, body)
-    # A local check can precede node creation. Skipping a text input at
-    # execution must be deliberate, never inferred from a missing node ID.
+    # A local check can precede node creation. Skipping a text node completely
+    # must be explicit via connectTextNode=false and complete mediaTypes.
     if is_direct_prompt(task):
-        if task.get('model') not in ('Seedance 2.6', 'star-video2.6') or mode != 'mixed2video':
-            raise ValueError('connectTextNode=false without textNodeId requires Seedance 2.6 mixed2video')
         media_types = task.get('mediaTypes')
         if (not isinstance(media_types, dict) or set(media_types) != set(task['mediaNodeIds'])
                 or any(kind not in ('image', 'video', 'audio') for kind in media_types.values())):
@@ -490,6 +488,8 @@ def main():
     if args.action == 'create':
         if task.get('videoNodeId'):
             raise ValueError('Task already has videoNodeId; no duplicate creation')
+        if task.get('connectTextNode') is True:
+            raise ValueError('Creating video nodes with connected text nodes is prohibited; set connectTextNode=false')
         validate_remote_audio(task, validate_audio_references(args.project_dir, task))
         validate_remote_frames(task, validate_frame_references(args.project_dir, task))
         command = ['node', '--x', str(task['x']), '--y', str(task['y']), 'create', task['name'], '-p', task['projectUuid'], '-t', 'video']
@@ -503,9 +503,11 @@ def main():
             settings.append('extendPrompt=0')
         for setting in settings:
             command.extend(['-s', setting])
-        for node in video_inputs(task):
+        # Never wire a text node into a newly created video node (2026-12-24 SOP hard rule).
+        for node in task['mediaNodeIds']:
             command.extend(['--left', node])
         result = cli(command + ['--prompt', body])
+        task['connectTextNode'] = False
         task['videoNodeId'] = result.get('nodeKey') or result.get('newNodeKey')
         if not task['videoNodeId']: raise ValueError('Created node response missing ID; inspect before retry')
         task_path.write_text(json.dumps(task, ensure_ascii=False, indent=2) + '\n')

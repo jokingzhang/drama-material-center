@@ -83,8 +83,9 @@ class GateTests(unittest.TestCase):
             self.invoke('create', task)
         command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
         inputs = [command[i + 1] for i, value in enumerate(command) if value == '--left']
-        self.assertEqual(inputs, ['text', 'person', 'door', 'street'])
+        self.assertEqual(inputs, ['person', 'door', 'street'])
         self.assertEqual(command[command.index('--prompt') + 1], body)
+        self.assertIs(json.loads((self.root / 'task.json').read_text())['connectTextNode'], False)
 
     def test_repeated_mentions_do_not_allow_unknown_missing_or_reordered_inputs(self):
         for body in [
@@ -445,7 +446,7 @@ class GateTests(unittest.TestCase):
                 self.assertIn('enableSound=on', command)
                 self.assertNotIn('--run', command)
                 self.assertEqual([command[i + 1] for i, value in enumerate(command) if value == '--left'],
-                                 ['text', *task['mediaNodeIds']])
+                                 list(task['mediaNodeIds']))
 
     def test_frames_voice_inputs_cannot_bypass_endpoint_or_local_audio_validation(self):
         self.real_check_output = gate.subprocess.check_output
@@ -686,14 +687,14 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(evidence['twoPromptSha256'], [task['promptSha256']] * 2)
                 self.assertNotIn('threePromptSha256', evidence)
 
-    def test_direct_prompt_requires_explicit_valid_opt_out_for_seedance26_mixed(self):
-        task = self.task(model='Seedance 2.6', connectTextNode=False)
+    def test_direct_prompt_requires_explicit_valid_opt_out_across_models(self):
+        task = self.task(model='HappyWan', connectTextNode=False)
         del task['textNodeId']
         for change in ({'textNodeId': 'person'}, {'textNodeId': None}, {'textNodeId': ''},
                        {'textList': [{'nodeId': 'text'}]},
                        {'mediaTypes': {'person': 'text'}}, {'mediaTypes': {}},
                        {'connectTextNode': 'false'}, {'connectTextNode': 0}, {'connectTextNode': None},
-                       {'connectTextNode': True}, {'model': 'Seedance 2.5'}, {'modeType': 'frames2video'}):
+                       {'connectTextNode': True}):
             with self.subTest(change=change), patch.object(gate, 'cli') as remote:
                 with self.assertRaisesRegex(ValueError, 'connectTextNode|textNodeId'):
                     self.invoke('check', {**task, **change})
@@ -705,6 +706,24 @@ class GateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'textNodeId'):
                 gate.preflight(self.root, task)
             remote.assert_not_called()
+
+    def test_create_strictly_prohibits_connected_text_nodes(self):
+        # Explicit connectTextNode=True is blocked before any remote CLI call.
+        for model in ('HappyWan', 'Seedance 2.6', 'Seedance 2.5', 'Wan 3.0', 'MAGI-2'):
+            task = self.task(model=model, connectTextNode=True)
+            with self.subTest(model=model), patch.object(gate, 'cli') as remote:
+                with self.assertRaisesRegex(ValueError, 'prohibited'):
+                    self.invoke('create', task)
+                remote.assert_not_called()
+        # Omitting connectTextNode still never wires textNodeId into --left and persists False.
+        task = self.task(model='HappyWan')
+        with patch.object(gate, 'cli', return_value={'nodeKey': 'created'}) as remote:
+            self.invoke('create', task)
+        command = remote.call_args.args[0]
+        self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '--left'], ['person'])
+        saved = json.loads((self.root / 'task.json').read_text())
+        self.assertIs(saved['connectTextNode'], False)
+        self.assertEqual(saved['videoNodeId'], 'created')
 
     def test_seedance26_default_keeps_text_binding(self):
         for option in ({}, {'connectTextNode': True}):
@@ -792,18 +811,32 @@ class GateTests(unittest.TestCase):
         self.assertEqual(command[command.index('--prompt') + 1], (self.root / 'prompt.md').read_text())
         self.assertNotIn('--run', command)
 
-    def test_detached_text_cannot_fall_back_to_direct_prompt_on_unsupported_models(self):
-        task = self.task(model='Seedance 2.5', connectTextNode=False)
-        with patch.object(gate, 'cli', return_value={'nodeKey': 'created'}) as remote:
-            self.invoke('create', task)
-            self.assertNotIn('text', remote.call_args.args[0])
-        del task['textNodeId']
-        with patch.object(gate, 'cli') as remote:
-            with self.assertRaisesRegex(ValueError, 'textNodeId'):
+    def test_direct_prompt_without_text_node_works_across_non_kling_models(self):
+        for model in ('HappyWan', 'Seedance 2.5', 'Seedance 2.6', 'MAGI-2'):
+            task = self.task(model=model, resolution='1080p' if model == 'MAGI-2' else '720P', connectTextNode=False)
+            del task['textNodeId']
+            def response(args):
+                if 'create' in args:
+                    return {'nodeKey': 'created'}
+                return {'nodeKey': 'person', 'data': {'type': 'image'}}
+            with self.subTest(model=model), patch.object(gate, 'cli', side_effect=response) as remote:
                 self.invoke('create', task)
-            with self.assertRaisesRegex(ValueError, 'textNodeId'):
-                gate.preflight(self.root, dict(task, videoNodeId='video'))
-            remote.assert_not_called()
+                command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
+                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '--left'], ['person'])
+                self.assertNotIn('text', command)
+            task['videoNodeId'] = 'created'
+            _, video, graph = self.node_responses(task)
+            graph['edges'] = [{'source': 'person', 'target': 'created'}]
+            params = video['data']['params']
+            params['advancedSettings'] = {}
+            params['textList'] = []
+            if model == 'MAGI-2':
+                del params['settings']['enableSound']
+                params['settings']['resolution'] = '1080p'
+            with self.subTest(preflight=model), patch.object(gate, 'cli', side_effect=[video, graph]):
+                evidence = gate.preflight(self.root, task)
+                self.assertEqual(evidence['twoPromptSha256'], [task['promptSha256']] * 2)
+                self.assertNotIn('threePromptSha256', evidence)
 
     def test_seedance_detached_text_still_checks_three_prompts_and_rejects_text_inputs(self):
         task = self.task(model='Seedance 2.6', connectTextNode=False, videoNodeId='video')

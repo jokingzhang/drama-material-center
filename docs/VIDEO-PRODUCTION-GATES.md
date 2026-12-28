@@ -97,7 +97,7 @@
 
 任务的其它参数仍沿用现有 `promptPath / promptSha256 / projectUuid / mediaNodeIds / localPublicationVerified` 及节点设置。合同、剧本和提示词的新版本都先正式登记；哈希来自实际文件，不能填示例值。
 
-默认将 `textNodeId` 指向的文字节点连入视频。需要独立展示正文或只写视频节点时，按[提示词接入方式](#prompt-input)设置。
+**新建视频节点严禁挂载文本节点（2026-12-24 硬规）**。统一设置 `"connectTextNode": false`，正文直接写入视频节点 `data.params.prompt`，详见[提示词接入方式](#prompt-input)。
 
 <a id="wan-audio-limit"></a>
 ### Wan 3.0 引用音频累计门禁
@@ -135,15 +135,14 @@ python3 scripts/video-format-gate.py run --project-dir <项目目录> --task <�
 `check` 只做本地检查，不调用 LibTV。同步正文前先执行它。`create` 在本地门禁通过后才调用官方 CLI。`run` 重做本地门禁，按实际接入方式回读正文、引用和入边，再提交。检查通过不授予创建、同步、断开旧连接或消费积分的权限。
 
 <a id="prompt-input"></a>
-### 提示词接入方式
+### 提示词接入方式（新建视频节点严禁挂载文本节点）
 
-本地 UTF-8 执行稿是唯一来源。按用户要求选择接入方式，写入后和每次运行前都要从画布重新读回，按统一门禁规则比对正文、记录各自的 SHA-256，并核实模型设置、台词合同、媒体顺序及全部实际入边。
+本地 UTF-8 执行稿是唯一来源。**2026-12-24 硬规：以后创建任何视频节点（所有模型、所有模式）严禁把文本/文字节点作为入边挂载连入视频节点**（LibTV 会把挂载的文本节点字数与视频节点正文叠加双倍计字，易触发平台字数上限并造成重复输入）。写入后和每次运行前都要从画布重新读回，按统一门禁规则比对正文、记录各自的 SHA-256，并核实模型设置、台词合同、媒体顺序及全部实际入边。
 
-- **默认连接文字节点**。保留 `textNodeId`，省略 `connectTextNode` 或设为 `true`。视频入边包含该文字节点与全部计划媒体。核对本地、文字节点、视频节点三份正文，结果记为 `threePromptSha256`。缺少 ID 不能自动切换为直接写入。既有 Kling 4.5 无文字节点路径保持原规则。
-- **文字节点独立展示**。显式设置 `"connectTextNode": false` 并保留有效的 `textNodeId`。文字节点不连入视频，仍从同一执行稿同步并核对三份正文，结果记为 `threePromptSha256`。
-- **仅写视频节点**。Seedance 2.6 的 `mixed2video` 任务显式设置 `"connectTextNode": false`，省略 `textNodeId`，在 `mediaTypes` 中逐项列明全部实际媒体类型。不创建文字节点。比对本地与视频两份正文，结果记为 `twoPromptSha256`。
-
-两种 `"connectTextNode": false` 任务都将完整执行稿写入视频节点 `data.params.prompt` 一次。实际入边只能来自计划内媒体，`textList` 必须缺省或为空。若复用已连文字节点的视频，仅改任务 JSON 无效。获得相应远端修改授权后才能解除旧文字入边并核实回读，保留原文字节点。
+- **新建默认·仅写视频节点（推荐，无文本节点）**。显式设置 `"connectTextNode": false`，省略 `textNodeId`，在 `mediaTypes` 中逐项列明全部实际媒体类型（仅 `image / video / audio`）。不创建文本节点，完整执行稿直接写入视频节点 `data.params.prompt` 一次，实际入边只能来自计划内媒体，`textList` 必须缺省或为空。比对本地与视频两份正文，结果记为 `twoPromptSha256`。
+- **新建可选·独立文本节点展示（严禁连线）**。若需在画布旁留一张给人类查看的独立文本卡，显式设置 `"connectTextNode": false` 并保留有效的 `textNodeId`。文本节点**绝不连入视频节点**，视频节点只接计划内媒体且 `textList` 为空；仍从同一执行稿同步并核对本地、独立文本节点、视频节点三份正文，结果记为 `threePromptSha256`。
+- **新建阻断规则**。调用 `video-format-gate.py create` 时，凡任务设置 `"connectTextNode": true` 直接阻断报错；即使省略 `connectTextNode`，`create` 也绝不向 `--left` 挂载 `textNodeId`，并强制将 `"connectTextNode": false` 写回任务 JSON。
+- **历史存量旧节点兼容（仅限 `run`）**。仅对 2026-12-24 之前已创建且连有旧文本节点的存量视频节点，允许在运行旧任务时保留 `"connectTextNode": true` 并核对 `threePromptSha256`；不得借此规则新建带文本连线的视频节点。若复用旧已连线节点改跑新版/长提示词，须先获授权通过 `--left-rm` 解除旧文本入边、核实 `textList` 为空后再切 `"connectTextNode": false`（原独立文本节点可保留在旁）。
 
 缺失台词锁、未确认、哈希过期、加词、删词、换词、换说话人、换顺序、漏单元以及画幅错误均会阻断。禁止绕开包装器直接运行视频 CLI，禁止错误后静默回退到无门禁脚本。无对白单元也不能省略对白锁。
 
