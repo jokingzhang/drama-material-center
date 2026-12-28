@@ -49,6 +49,7 @@ description: 创作、诊断和修改短剧故事、分集大纲、剧本与对�
 | 重构全季、开发人物或检查设定与跨集连续性 | [world-and-character-dev.md](references/world-and-character-dev.md) | 让人物选择有来由，规则和线索前后一致，区分当事人与幕后操纵者 |
 | 写、改或诊断分集大纲、剧本正文、对白，含只重构剧情的新版大纲 | [中文叙述与对白](references/dialogue-naturalization.md)。涉及对白时同读[对白、梗与情绪节拍](../../../director-knowledge-base/剧本/对白、梗与情绪节拍.md) | 先核对生活情境，叙述读得顺，人物听得见彼此 |
 | 设计短视频平台节奏、转场与可拍动作 | [douyin-short-drama-pacing.md](references/douyin-short-drama-pacing.md) | 判断开场、悬念、重复和可拍性，节奏建议不决定中文句长 |
+| 抖音连载新集、按爆款公式试排或结合留存和观众反馈复盘 | [抖音短剧拆解与复刻](../douyin-drama-breakdown/SKILL.md) | 新集先试排观众何时看懂目标、哪次行动迫使人物换办法、结尾怎样兑现开场。已有对标按需复用，实际写作仍在本入口完成 |
 | 审稿评估、大改前诊断、外来剧本适配 | [anti-sycophancy-review.md](references/anti-sycophancy-review.md) | 按原文证据排出问题轻重，分层改稿或只补表演层 |
 
 ### 2.2 经典编剧方法库（深层剧作问题按需挂载）

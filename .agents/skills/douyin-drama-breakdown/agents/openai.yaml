@@ -1,0 +1,4 @@
+interface:
+  display_name: "抖音爆款短剧拆解与复刻"
+  short_description: "对照同类原片和留存曲线，提炼能复用的开场、动作转折与情绪节奏"
+  default_prompt: "用 $douyin-drama-breakdown 找同题材抖音原作，结合这集的数据和反馈，给出下一集能直接试用的结构与验证方法。"
