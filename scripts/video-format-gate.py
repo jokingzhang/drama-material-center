@@ -82,12 +82,38 @@ def project_file(project, relative):
     return path
 
 
+def is_in_scene_device_orientation(line, match):
+    token = match.group(0).lower()
+    if token not in ('竖屏', '横屏'):
+        return False
+    prefix = line[:match.start()]
+    suffix = line[match.end():]
+    if re.match(
+        r'\s*(?:智能)?(?:手机|真机|机身|屏幕|屏显|界面|弹窗|通知|状态栏|应用|app|显示器|电视|平板|电脑|手游|游戏)',
+        suffix,
+        re.I,
+    ):
+        return True
+    if re.search(r'(?:物理|纵向|横向)\s*$', prefix) and re.match(
+        r'\s*(?:姿态|朝向|排布|摆放|顶部|底部|边沿|冷白(?:微光|底光)|微光|底光)',
+        suffix,
+    ):
+        return True
+    if (
+        re.search(r'(?:手机|真机|机身|屏幕|屏显|界面)[^。；\n]{0,20}$', prefix)
+        and not re.match(r'\s*(?:视频|电影|短剧|短片|成片|全片|画幅|构图|输出|比例|作品)', suffix)
+        and re.match(r'\s*(?:姿态|朝向|排布|显示|摆放|平放|斜靠|竖握|横握|手持|[，。；、）)])', suffix)
+    ):
+        return True
+    return False
+
+
 def validate_prompt_format(body, lock):
     # The explicit video-format declaration is mandatory; artwork dimensions
     # or a template filename never supply a missing production format.
     video_lines = []
     for line in body.splitlines():
-        is_reference = bool(re.match(r'\s*(?:[-*]\s*)?(?:\*\*)?\{\{Node [^}]+\}\}', line))
+        is_reference = bool(re.match(r'\s*(?:[-*]\s*)?(?:\*\*)?\{\{(?:Node|Mixed) [^}]+\}\}', line))
         is_reference = is_reference or bool(re.match(r'\s*(?:[-*]\s*)?参考(?:图|图片|场景|母版)', line))
         if is_reference and not re.search(r'(?:视频|输出)\s*(?:画幅|比例|方向|[：:]|采用|使用|做成|生成)', line):
             continue
@@ -110,11 +136,15 @@ def validate_prompt_format(body, lock):
     for line in video_lines:
         if not line.strip():
             continue
-        # Reject contradictory orientation instructions. A simple explicit
-        # negative (e.g. 禁止横屏) is a constraint, not a second orientation.
+        # Reject contradictory orientation instructions. Explicit negatives
+        # (e.g. 禁止横屏 / 严禁横屏) and in-scene physical smartphone/screen
+        # posture requirements (e.g. 物理竖屏智能手机 in a 16:9 drama) are
+        # prop/shot constraints, not a conflicting video output orientation.
         for match in re.finditer(opposite, line, re.I):
             prefix = line[:match.start()]
-            if re.search(r'(?:不(?:要|得|使用|采用|做成|是)?|禁止|避免|非|no|not)\s*$', prefix, re.I):
+            if re.search(r'(?:不(?:要|得|许|准|使用|采用|做成|是)?|严禁|禁止|切勿|切忌|避免|非|no|not)\s*$', prefix, re.I):
+                continue
+            if is_in_scene_device_orientation(line, match):
                 continue
             raise ValueError('Conflicting output orientation in prompt')
 

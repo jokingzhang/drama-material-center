@@ -655,6 +655,26 @@ class GateTests(unittest.TestCase):
         body = '画幅：9:16；禁止横屏\n- {{Node person}}：横屏场景母版，画幅：16:9。'
         gate.validate_task(self.root, self.task(body))
 
+    def test_in_scene_vertical_smartphone_is_allowed_in_landscape_drama_while_output_conflict_blocks(self):
+        landscape = {**self.lock, 'orientation': 'landscape', 'aspectRatio': '16:9',
+                     'timelineWidth': 1920, 'timelineHeight': 1080}
+        valid_body = (
+            '**总时长：10秒｜画幅：16:9｜无字幕**\n'
+            '- {{Mixed 1}}｜黑色钛金属手机｜参考图用于锁定斜靠水泥台沿的物理竖屏智能手机\n'
+            '画面与动作：台沿斜靠一部黑色钛金属物理竖屏智能手机（手机顶部听筒朝上呈标准纵向竖屏姿态，严禁横屏或侧立）；'
+            '亮起的纵向竖屏顶部弹出通知，下方竖屏手机反射冷白微光，纵向竖屏冷白微光映亮雪粒。\n'
+        )
+        gate.validate_prompt_format(valid_body, landscape)
+        for bad in [
+            '画幅：16:9\n做成竖屏视频',
+            '画幅：16:9\n竖屏短剧构图',
+            '画幅：16:9\n采用竖屏拍摄',
+            '画幅：16:9\n输出方向：portrait',
+            '画幅：16:9\n- {{Mixed 1}}｜参考图｜视频生成竖屏',
+        ]:
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'Conflicting'):
+                gate.validate_prompt_format(bad, landscape)
+
     def test_video_direction_cannot_be_hidden_in_reference_line(self):
         body = '画幅：9:16\n- {{Node person}}：视频采用横屏。'
         with self.assertRaisesRegex(ValueError, 'Conflicting'):
