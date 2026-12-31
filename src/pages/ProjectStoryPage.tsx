@@ -23,9 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BrandMark } from "../components/BrandMark";
 import { KeyframePlayerButton } from "../components/KeyframePlayerDialog";
+import {
+  RoughCutReviewBanner,
+  RoughCutReviewButton,
+  ShotReviewButton,
+  ShotReviewProvider,
+} from "../components/ShotReviewPlayer";
 import {
   StoryAssetGallery,
   StoryAssetModal,
@@ -45,7 +52,12 @@ import {
   scheduleTodayLabel,
 } from "../lib/productionSchedule";
 import { getProjectStory, peekProjectStoryCache, peekProjectStoryShell, storyAssetLibraryPath } from "../lib/projectStory";
-import { collectSceneDedicatedAssets, deduplicateCurrentStoryAssets as deduplicateAssets } from "../lib/storyAssets";
+import {
+  collectSceneDedicatedAssets,
+  deduplicateCurrentStoryAssets as deduplicateAssets,
+  hasLinkedVideo,
+  summarizeShotVideoProgress,
+} from "../lib/storyAssets";
 import {
   updateSpotlightPosition,
   useEpisodeScrollSpy,
@@ -574,6 +586,7 @@ function StoryHeader({
           <BrainCircuit size={15} /><span>知识库</span>
         </Link>
 
+        <div id="story-toolbar-review" className="story-review-slot" />
         <ThemeToggle iconOnly />
       </div>
       <div ref={progressBarRef} className="studio-scroll-progress" aria-hidden="true" />
@@ -701,7 +714,38 @@ function StoryOutline({
 }
 
 function MobileStorySections({ projectId, activeSection }: { projectId: string; activeSection: ProjectStorySection }) {
-  return <nav className="story-mobile-sections" aria-label="剧本章节">{storySections.map((section) => <Link className={activeSection === section.id ? "active" : ""} key={section.id} to={projectStorySectionPath(projectId, section.id)}>{section.label}</Link>)}</nav>;
+  return (
+    <nav className="story-mobile-sections" aria-label="剧本章节">
+      <div className="story-section-links">
+        {storySections.map((section) => (
+          <Link className={activeSection === section.id ? "active" : ""} key={section.id} to={projectStorySectionPath(projectId, section.id)}>
+            {section.label}
+          </Link>
+        ))}
+      </div>
+      <div id="story-sections-review" className="story-review-slot" />
+    </nav>
+  );
+}
+
+// The chapter bar gives way to the sidebar on wide screens. Keep one trigger
+// bound to the current episode's player as the layout switches.
+function EpisodeReviewEntry() {
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1080px)");
+    const sync = () => setTarget(document.getElementById(wide.matches ? "story-toolbar-review" : "story-sections-review"));
+    sync();
+    wide.addEventListener("change", sync);
+    return () => wide.removeEventListener("change", sync);
+  }, []);
+  return target && createPortal(
+    <>
+      <RoughCutReviewButton />
+      <ShotReviewButton />
+    </>,
+    target,
+  );
 }
 
 function CharacterCard({ projectId, character, index = 0 }: { projectId: string; character: CharacterReadModel; index?: number }) {
@@ -1008,41 +1052,79 @@ function collectEpisodeDedicatedImages(episode: EpisodeDetailReadModel) {
   return { assets: deduplicateAssets([...assetsByPath.values()]), labels };
 }
 
-function EpisodePromptSequence({ story, episode, onOpen }: { story: ProjectStoryReadModel; episode: EpisodeDetailReadModel; onOpen: StoryAssetOpenHandler }) {
+type PromptVideoFilter = "all" | "linked" | "pending";
+
+function EpisodePromptSequence({
+  story,
+  episode,
+  filter = "all",
+  allLinkedVideos,
+  onOpen,
+}: {
+  story: ProjectStoryReadModel;
+  episode: EpisodeDetailReadModel;
+  filter?: PromptVideoFilter;
+  allLinkedVideos: StoryAssetLink[];
+  onOpen: StoryAssetOpenHandler;
+}) {
+  const renderedScenes = episode.scenes.map((scene, index) => {
+    const prompts = collectSceneDedicatedAssets(scene);
+    const sceneProgress = summarizeShotVideoProgress(prompts.textAssets);
+    const filteredTextAssets = filter === "linked"
+      ? prompts.textAssets.filter(hasLinkedVideo)
+      : filter === "pending"
+        ? prompts.textAssets.filter((asset) => !hasLinkedVideo(asset))
+        : prompts.textAssets;
+    return { scene, index, prompts, sceneProgress, filteredTextAssets };
+  }).filter((item) => filter === "all" || item.filteredTextAssets.length > 0);
+
+  if (!renderedScenes.length) {
+    return (
+      <p className="story-empty-copy">
+        {filter === "linked" ? "本集尚无已关联视频的分镜节点。" : "本集所有分镜节点均已关联视频。"}
+      </p>
+    );
+  }
+
   return (
     <div className="episode-prompt-sequence">
-      {episode.scenes.map((scene, index) => {
-        const prompts = collectSceneDedicatedAssets(scene);
-        return (
-          <article className="episode-prompt-scene" key={scene.id}>
-            <header>
-              <span className="episode-sequence-number">{String(index + 1).padStart(2, "0")}</span>
-              <div>
-                <div className="episode-prompt-scene-title">
-                  <span className="story-eyebrow">{scene.id}</span>
-                  <h4>{scene.heading}</h4>
-                </div>
-                {scene.summary && <p>{scene.summary}</p>}
+      {renderedScenes.map(({ scene, index, prompts, sceneProgress, filteredTextAssets }) => (
+        <article className="episode-prompt-scene" key={scene.id}>
+          <header>
+            <span className="episode-sequence-number">{String(index + 1).padStart(2, "0")}</span>
+            <div>
+              <div className="episode-prompt-scene-title">
+                <span className="story-eyebrow">{scene.id}</span>
+                <h4>{scene.heading}</h4>
               </div>
-              <span className="story-count-pill">{prompts.textAssets.length} 镜</span>
-            </header>
-            {scene.scriptExcerpt && (
-              <details className="episode-script-excerpt">
-                <summary>查看对应剧本段落</summary>
-                <blockquote>{scene.scriptExcerpt}</blockquote>
-              </details>
-            )}
-            <StoryAssetGallery
-              projectId={story.project.id}
-              assets={prompts.textAssets}
-              labels={prompts.textLabels}
-              onOpen={onOpen}
-              showEmpty
-              emptyCopy="本场尚未登记分镜提示词。"
-            />
-          </article>
-        );
-      })}
+              {scene.summary && <p>{scene.summary}</p>}
+            </div>
+            <div className="episode-prompt-scene-pills">
+              {sceneProgress.withVideo > 0 && (
+                <span className="episode-prompt-progress-pill is-linked">
+                  已定 {sceneProgress.withVideo} / {sceneProgress.total}
+                </span>
+              )}
+              <span className="story-count-pill">{filteredTextAssets.length} 镜</span>
+            </div>
+          </header>
+          {scene.scriptExcerpt && (
+            <details className="episode-script-excerpt">
+              <summary>查看对应剧本段落</summary>
+              <blockquote>{scene.scriptExcerpt}</blockquote>
+            </details>
+          )}
+          <StoryAssetGallery
+            projectId={story.project.id}
+            assets={filteredTextAssets}
+            labels={prompts.textLabels}
+            onOpen={onOpen}
+            onOpenVideo={(video) => onOpen(video, allLinkedVideos.length ? allLinkedVideos : [video])}
+            showEmpty
+            emptyCopy="本场尚未登记分镜提示词。"
+          />
+        </article>
+      ))}
     </div>
   );
 }
@@ -1177,6 +1259,7 @@ function EpisodeDetail({
   onOpen: StoryAssetOpenHandler;
 }) {
   const episode = story.episode;
+  const [promptFilter, setPromptFilter] = useState<PromptVideoFilter>("all");
   const secondaryRef = useRef<HTMLDetailsElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const { pastHero, activeId } = useEpisodeScrollSpy(
@@ -1186,6 +1269,9 @@ function EpisodeDetail({
     Boolean(episode && !sceneId),
     `${story.project.id}:${episode?.id ?? ""}`,
   );
+  useEffect(() => {
+    setPromptFilter("all");
+  }, [story.project.id, episode?.id]);
   const keyframes = useMemo(() => episode && episodeKeyframes(episode), [episode]);
   if (!episode || !keyframes) return null;
 
@@ -1206,7 +1292,18 @@ function EpisodeDetail({
     locationAssets: reusableSource.locationAssets.filter((asset) => !dedicatedImagePaths.has(asset.path)),
   };
   const dedicatedAssets = episode.scenes.map(collectSceneDedicatedAssets);
-  const totalPromptsCount = dedicatedAssets.reduce((sum, group) => sum + group.textAssets.length, 0);
+  const allEpisodePrompts = dedicatedAssets.flatMap((group) => group.textAssets);
+  const totalPromptsCount = allEpisodePrompts.length;
+  const promptVideoProgress = summarizeShotVideoProgress(allEpisodePrompts);
+  const allEpisodeLinkedVideos = (() => {
+    const seen = new Map<string, StoryAssetLink>();
+    for (const prompt of allEpisodePrompts) {
+      for (const video of prompt.linkedVideos ?? []) {
+        if (video.url) seen.set(video.assetId, video);
+      }
+    }
+    return [...seen.values()];
+  })();
   const acceptanceAssets = deduplicateAssets([
     ...documents,
     ...reusableGroups.characterAssets,
@@ -1309,6 +1406,17 @@ function EpisodeDetail({
             <span><Users size={13} />{episode.characterIds.length} 位人物</span>
             <span><MapPin size={13} />{episode.locationIds.length} 个场景</span>
             <span><BookOpenText size={13} />{episode.sceneCount} 场 · {totalPromptsCount} 镜</span>
+            {promptVideoProgress.withVideo > 0 && (
+              <button
+                type="button"
+                className="episode-acceptance-pill is-ready"
+                onClick={() => jumpToSection("ep-prompts")}
+                title="点击跳转到分镜节点与已关联视频预览"
+              >
+                <CheckCircle2 size={13} />
+                已定视频 {promptVideoProgress.withVideo}/{promptVideoProgress.total}
+              </button>
+            )}
             <button
               type="button"
               className={`episode-acceptance-pill${allAccepted ? " is-ready" : blockedCount + gapCount > 0 ? " is-blocked" : ""}`}
@@ -1389,14 +1497,51 @@ function EpisodeDetail({
 
       {!sceneId && (
         <section className="story-workspace-block" id="ep-prompts" data-reveal="">
-          <header className="story-block-header">
-            <div>
-              <span className="story-eyebrow">STORYBOARD PROMPTS</span>
-              <h2>分镜提示词</h2>
-            </div>
-            <span className="story-count-pill">{totalPromptsCount} 镜</span>
-          </header>
-          <EpisodePromptSequence story={story} episode={episode} onOpen={onOpen} />
+          <ShotReviewProvider prompts={allEpisodePrompts} roughCuts={episode.assets} episodeId={episode.id}>
+            <EpisodeReviewEntry />
+            <RoughCutReviewBanner onOpenModal={(video) => onOpen(video, [video])} />
+            <header className="story-block-header">
+              <div>
+                <span className="story-eyebrow">STORYBOARD PROMPTS</span>
+                <h2>分镜提示词</h2>
+              </div>
+              <div className="episode-prompt-header-controls">
+                {promptVideoProgress.withVideo > 0 && (
+                  <div className="episode-prompt-filter-bar" role="group" aria-label="按视频状态筛选节点">
+                    <button
+                      type="button"
+                      className={promptFilter === "all" ? "is-active" : ""}
+                      onClick={() => setPromptFilter("all")}
+                    >
+                      全部 {promptVideoProgress.total}
+                    </button>
+                    <button
+                      type="button"
+                      className={promptFilter === "linked" ? "is-active is-linked" : "is-linked"}
+                      onClick={() => setPromptFilter("linked")}
+                    >
+                      已定视频 {promptVideoProgress.withVideo}
+                    </button>
+                    <button
+                      type="button"
+                      className={promptFilter === "pending" ? "is-active" : ""}
+                      onClick={() => setPromptFilter("pending")}
+                    >
+                      待生成 {promptVideoProgress.pending}
+                    </button>
+                  </div>
+                )}
+                <span className="story-count-pill">{totalPromptsCount} 镜</span>
+              </div>
+            </header>
+            <EpisodePromptSequence
+              story={story}
+              episode={episode}
+              filter={promptFilter}
+              allLinkedVideos={allEpisodeLinkedVideos}
+              onOpen={onOpen}
+            />
+          </ShotReviewProvider>
         </section>
       )}
 

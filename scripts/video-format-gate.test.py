@@ -186,6 +186,94 @@ class GateTests(unittest.TestCase):
         with patch.object(gate, 'cli', side_effect=bad_resp), self.assertRaisesRegex(ValueError, 'Actual audio source'):
             self.invoke('create', task)
 
+    def test_magi25_create_and_preflight_use_schema_settings_and_audio_limit(self):
+        task = self.audio_task((10, 14.5), model='MAGI-2.5', resolution='1080p',
+                               durationSeconds=20, connectTextNode=False)
+        task.pop('textNodeId', None)
+        task.pop('enableSound', None)
+        self.assertEqual(gate.validate_audio_references(self.root, task)['totalSeconds'], 24.5)
+
+        def create_response(args):
+            if 'create' in args:
+                return {'nodeKey': 'created-magi25'}
+            node = args[1]
+            if task['mediaTypes'][node] == 'audio':
+                return self.audio_node(task, node)
+            return {'nodeKey': node, 'data': {'type': 'image'}}
+
+        with patch.object(gate, 'cli', side_effect=create_response) as remote:
+            self.invoke('create', task)
+        command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
+        settings = [command[i + 1] for i, arg in enumerate(command) if arg == '-s']
+        self.assertEqual(settings, [
+            'model=MAGI-2.5', 'modeType=mixed2video',
+            'ratio=9:16', 'resolution=1080p', 'duration=20', 'count=1',
+        ])
+        self.assertFalse(any(item.startswith(('enableSound=', 'extendPrompt=')) for item in settings))
+        self.assertNotIn('--run', command)
+
+        task['videoNodeId'] = 'created-magi25'
+        body = (self.root / task['promptPath']).read_text(encoding='utf-8')
+        audio_ids = [n for n in task['mediaNodeIds'] if task['mediaTypes'][n] == 'audio']
+        params = {
+            'prompt': body, 'model': 'MAGI-2.5', 'modeType': 'mixed2video',
+            'settings': {'ratio': '9:16', 'resolution': '1080p', 'duration': 20},
+            'advancedSettings': None,
+            'imageList': [{'nodeId': 'person'}],
+            'audioList': [{'nodeId': n, 'url': 'https://example.test/' + n} for n in audio_ids],
+            'mixedListOrder': task['mediaNodeIds'],
+            'textList': [],
+        }
+        responses = [
+            {'data': {'params': params}},
+            {'edges': [{'source': n, 'target': 'created-magi25'} for n in task['mediaNodeIds']]},
+            *[self.audio_node(task, n) for n in audio_ids],
+        ]
+        with patch.object(gate, 'cli', side_effect=responses):
+            evidence = gate.preflight(self.root, task)
+        self.assertEqual(evidence['settings'], {'resolution': '1080p', 'duration': 20, 'ratio': '9:16'})
+        self.assertEqual(evidence['mediaAndEdges'], 'PASS')
+        with self.assertRaisesRegex(ValueError, 'MAGI_AUDIO_LIMIT'):
+            gate.validate_task(self.root, self.audio_task((16, 15), model='MAGI-2.5',
+                                                          resolution='1080p', connectTextNode=False))
+
+    def test_generated_audio_node_verifies_exact_sha256_url_when_sha1_omitted(self):
+        task = self.audio_task((10,), model='MAGI-2.5', resolution='1080p',
+                               durationSeconds=12, connectTextNode=False)
+        task.pop('textNodeId', None)
+        task.pop('enableSound', None)
+        sha256 = task['audioReferences']['audio-0']['sha256']
+        generated_node = {
+            'nodeKey': 'audio-0',
+            'data': {
+                'type': 'audio',
+                'url': [f'https://libtv-res.liblib.art/sd-gen-save-img/audio/{sha256}.wav'],
+                'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 10.0}]},
+            },
+        }
+        evidence = gate.validate_audio_references(self.root, task)
+        with patch.object(gate, 'cli', side_effect=[{'nodeKey': 'person', 'data': {'type': 'image'}}, generated_node]):
+            gate.validate_remote_audio(task, evidence)
+        wrong_node = {
+            'nodeKey': 'audio-0',
+            'data': {
+                'type': 'audio',
+                'url': ['https://libtv-res.liblib.art/sd-gen-save-img/audio/' + ('0' * 64) + '.wav'],
+                'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 10.0}]},
+            },
+        }
+        with patch.object(gate, 'cli', side_effect=[{'nodeKey': 'person', 'data': {'type': 'image'}}, wrong_node]):
+            with self.assertRaisesRegex(ValueError, 'cannot be matched'):
+                gate.validate_remote_audio(task, evidence)
+
+        # A matching URL must not override a duration mismatch or an explicit bad SHA-1.
+        for metadata in ({'durationSec': 10.06}, {'durationSec': 10.0, 'hashSha1': '0' * 40}):
+            generated_node['data']['resourceMeta']['items'] = [{'kind': 'audio', **metadata}]
+            sources = [{'nodeKey': 'person', 'data': {'type': 'image'}}, generated_node]
+            with self.subTest(metadata=metadata), patch.object(gate, 'cli', side_effect=sources):
+                with self.assertRaisesRegex(ValueError, 'cannot be matched'):
+                    gate.validate_remote_audio(task, evidence)
+
     def test_audio_duration_cannot_be_unknown_nonfinite_or_without_audio(self):
         task = self.audio_task((8,))
         path = self.root / task['audioReferences']['audio-0']['path']
@@ -609,6 +697,26 @@ class GateTests(unittest.TestCase):
     def test_scene_reference_orientation_does_not_override_video_format(self):
         body = '画幅：9:16；禁止横屏\n- {{Node person}}：横屏场景母版，画幅：16:9。'
         gate.validate_task(self.root, self.task(body))
+
+    def test_in_scene_vertical_smartphone_is_allowed_in_landscape_drama_while_output_conflict_blocks(self):
+        landscape = {**self.lock, 'orientation': 'landscape', 'aspectRatio': '16:9',
+                     'timelineWidth': 1920, 'timelineHeight': 1080}
+        valid_body = (
+            '**总时长：10秒｜画幅：16:9｜无字幕**\n'
+            '- {{Mixed 1}}｜黑色钛金属手机｜参考图用于锁定斜靠水泥台沿的物理竖屏智能手机\n'
+            '画面与动作：台沿斜靠一部黑色钛金属物理竖屏智能手机（手机顶部听筒朝上呈标准纵向竖屏姿态，严禁横屏或侧立）；'
+            '亮起的纵向竖屏顶部弹出通知，下方竖屏手机反射冷白微光，纵向竖屏冷白微光映亮雪粒。\n'
+        )
+        gate.validate_prompt_format(valid_body, landscape)
+        for bad in [
+            '画幅：16:9\n做成竖屏视频',
+            '画幅：16:9\n竖屏短剧构图',
+            '画幅：16:9\n采用竖屏拍摄',
+            '画幅：16:9\n输出方向：portrait',
+            '画幅：16:9\n- {{Mixed 1}}｜参考图｜视频生成竖屏',
+        ]:
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'Conflicting'):
+                gate.validate_prompt_format(bad, landscape)
 
     def test_video_direction_cannot_be_hidden_in_reference_line(self):
         body = '画幅：9:16\n- {{Node person}}：视频采用横屏。'

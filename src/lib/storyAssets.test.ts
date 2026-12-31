@@ -3,11 +3,14 @@ import type { StoryAssetLink } from "../types/story";
 import {
   assetVersionTag,
   collectSceneDedicatedAssets,
+  hasLinkedVideo,
   readableAssetTitle,
   sceneViewBadge,
   shotPromptDuration,
+  shotPromptLabel,
   shotUnitCode,
   sortCurrentShotPrompts,
+  summarizeShotVideoProgress,
 } from "./storyAssets";
 
 function asset(assetId: string, path: string, materialType: string, status = "DRAFT", kind: StoryAssetLink["kind"] = "story"): StoryAssetLink {
@@ -65,5 +68,32 @@ describe("episode dedicated story assets", () => {
     const sceneAsset = asset("s1", "SCENE-QIUSHI-STUDIO-FRONT-v04.png", "image.scene", "ACCEPTED", "image");
     expect(readableAssetTitle(sceneAsset, "秋实工作室 · 场景图片")).toBe("秋实工作室 · 正面主视角");
     expect(shotUnitCode(asset("u5", "EP52-S01-U05-VIDEO-SHOT-PROMPT-v04.md", "prompt.video"))).toBe("U05");
+  });
+
+  it("orders special KLING units after standard scene units and summarizes linked video progress", () => {
+    const u01 = {
+      ...asset("u01", "EP09-S04-U01-PROMPT-LIBTV-v12.md", "prompt.video", "ACCEPTED"),
+      linkedVideos: [asset("vid1", "EP09-S04-U01-VIDEO.mp4", "video.shot", "ACCEPTED", "video")],
+    };
+    const u02a = asset("u02a", "EP09-S04-U02A-PROMPT-LIBTV-v01.md", "prompt.video", "DRAFT");
+    const u02b = asset("u02b", "EP09-S04-U02B-PROMPT-LIBTV-v01.md", "prompt.video", "DRAFT");
+    const kling = {
+      ...asset("kling", "EP09-KLING45-U01-DEMO-PROMPT-v07.md", "prompt.video", "ACCEPTED"),
+      linkedVideos: [asset("vid2", "EP09-KLING45-U01-VIDEO.mp4", "video.shot", "ACCEPTED", "video")],
+    };
+    const transition = asset("t01", "EP09-T01-U01-PROMPT-v01.md", "prompt.video", "DRAFT");
+
+    const sorted = sortCurrentShotPrompts([transition, kling, u02b, u01, u02a]);
+    expect(sorted.map((item) => item.assetId)).toEqual(["u01", "u02a", "u02b", "kling", "t01"]);
+    expect(shotUnitCode(kling)).toBe("KLING45·U01");
+    expect(shotPromptLabel(kling)).toBe("专项 KLING45 · U01");
+    expect(hasLinkedVideo(u01)).toBe(true);
+    expect(hasLinkedVideo(u02a)).toBe(false);
+    expect(summarizeShotVideoProgress(sorted)).toEqual({
+      total: 5,
+      withVideo: 2,
+      acceptedVideo: 2,
+      pending: 3,
+    });
   });
 });
