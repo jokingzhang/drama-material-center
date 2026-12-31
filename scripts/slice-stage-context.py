@@ -24,6 +24,7 @@ STAGE_FILES: dict[str, list[str]] = {
     "S2": [
         ".agents/skills/ai-director/references/stage2-staging-acting.md",
         ".agents/skills/ai-director/references/stage2-camera-editing.md",
+        ".agents/skills/ai-director/references/stage2-optimization-sop.md",
         ".agents/skills/ai-director/references/stage2-preview-template.md",
     ],
     "S3": [
@@ -31,6 +32,7 @@ STAGE_FILES: dict[str, list[str]] = {
         ".agents/skills/scene-spatial-design/SKILL.md",
     ],
     "S4": [
+        ".agents/skills/ai-director/references/stage2-optimization-sop.md",
         ".agents/skills/ai-director/references/shot-block-format.md",
         ".agents/skills/ai-director/references/review-mode.md",
         ".agents/skills/ai-director/references/workflow-contract.md",

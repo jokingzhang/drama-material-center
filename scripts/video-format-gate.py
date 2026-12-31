@@ -2,6 +2,7 @@
 """Project-locked video generation through the official LibTV CLI (fail closed)."""
 import argparse, hashlib, json, pathlib, re, subprocess, sys
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
 
 # Keep the same checks when this entry point is executed or imported for audits.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -120,9 +121,11 @@ def validate_prompt_format(body, lock):
 
 
 def is_direct_prompt(task):
-    # A detached text node still requires a third prompt readback. Kling 4.5
-    # has its own pre-existing textless path and evidence format.
-    return task.get('connectTextNode') is False and 'textNodeId' not in task and not is_kling45(task)
+    # A detached text node still requires a third prompt readback. Explicit
+    # connectTextNode=false without textNodeId uses the direct-prompt path
+    # (twoPromptSha256 + complete mediaTypes) across all models, including
+    # Kling 4.5 Preview.
+    return task.get('connectTextNode') is False and 'textNodeId' not in task
 
 
 def validate_task(project, task, *, require_binding=False):
@@ -150,8 +153,18 @@ def validate_task(project, task, *, require_binding=False):
     if not connect_text and task.get('textList'):
         raise ValueError('Omit textList when connectTextNode=false')
     mode = task.get('modeType', 'mixed2video')
-    if mode not in ('mixed2video', 'text2video', 'frames2video'):
+    if mode not in ('mixed2video', 'text2video', 'frames2video', 'image2video'):
         raise ValueError('Unsupported video input mode')
+    if mode == 'image2video' and not is_kling45(task):
+        raise ValueError('image2video is supported only for Kling 4.5 Preview (kling-v4-5)')
+    if is_kling45_image2video(task):
+        if task.get('connectTextNode') is not False:
+            raise ValueError('Kling 4.5 Preview image2video requires connectTextNode=false')
+        if task.get('resolution') not in KLING45_RESOLUTIONS:
+            raise ValueError('KLING45_RESOLUTION: Kling 4.5 Preview image2video requires resolution 480p or 1080p')
+        duration = task.get('durationSeconds')
+        if type(duration) is not int or not 3 <= duration <= 45:
+            raise ValueError('KLING45_DURATION: Kling 4.5 Preview image2video requires integer duration 3–45s')
     if mode == 'text2video' and task['mediaNodeIds']:
         raise ValueError('text2video must not contain media references')
     # A bound asset may be mentioned again in individual shots. Its first
@@ -179,6 +192,7 @@ def validate_task(project, task, *, require_binding=False):
     if sound == 'off' and dialogue.get('lineIds'):
         raise ValueError('Confirmed dialogue cannot be generated with sound off')
     frames = validate_frame_references(project, task)
+    validate_image_references(project, task)
     validate_audio_references(project, task)
     if len(frames) == 1 and not is_kling45(task):
         raise ValueError("Single-image opening frame: bind the approved frame and shot-specific visual assets in a compatible mode")
@@ -252,12 +266,106 @@ def is_magi2(task):
     return task.get('model') in ('MAGI-2', 'magi-2')
 
 
+def is_magi25(task):
+    return task.get('model') in ('MAGI-2.5', 'magi-2.5')
+
+
+def is_magi(task):
+    return is_magi2(task) or is_magi25(task)
+
+
 KLING45_MODELS = ('Kling 4.5 Preview', '可灵 4.5', 'kling-v4-5')
+KLING45_RESOLUTIONS = ('480p', '1080p')
+KLING45_IMAGE_EXTS = {'.jpg', '.jpeg', '.png'}
+KLING45_IMAGE_MAX_BYTES = 31457280  # 30 MB per libtv model kling-v4-5 schema
+KLING45_IMAGE_MIN_DIM = 300
 
 
 def is_kling45(model_or_task):
     model = model_or_task.get('model') if isinstance(model_or_task, dict) else model_or_task
     return model in KLING45_MODELS
+
+
+def is_kling45_image2video(task):
+    return is_kling45(task) and task.get('modeType') == 'image2video'
+
+
+def validate_image_references(project, task):
+    if not is_kling45_image2video(task):
+        return []
+    types = task.get('mediaTypes')
+    if (not isinstance(types, dict) or set(types) != set(task['mediaNodeIds'])
+            or any(kind != 'image' for kind in types.values())):
+        raise ValueError('KLING45_IMAGE2VIDEO_MEDIA: image2video accepts only image references; audio/video nodes are prohibited')
+    if task.get('audioReferences'):
+        raise ValueError('KLING45_IMAGE2VIDEO_MEDIA: image2video prohibits audioReferences')
+    if task.get('frameReferences'):
+        raise ValueError('image2video must not include frameReferences')
+    ids = task['mediaNodeIds']
+    if not 1 <= len(ids) <= 9:
+        raise ValueError('KLING45_IMAGE2VIDEO_LIMIT: image2video requires 1–9 image references')
+    refs = task.get('imageReferences')
+    if refs is None:
+        return [{'nodeId': node} for node in ids]
+    if not isinstance(refs, dict) or set(refs) != set(ids):
+        raise ValueError('imageReferences must map every image node to its local path and sha256')
+    measured = []
+    for node in ids:
+        ref = refs[node]
+        if not isinstance(ref, dict):
+            raise ValueError('imageReferences entries must be JSON objects')
+        path = project_file(project, ref.get('path'))
+        if path.suffix.lower() not in KLING45_IMAGE_EXTS:
+            raise ValueError('KLING45_IMAGE_FORMAT: image2video supports only JPG, JPEG, PNG')
+        data = path.read_bytes()
+        if len(data) > KLING45_IMAGE_MAX_BYTES:
+            raise ValueError('KLING45_IMAGE_SIZE: single reference image must not exceed 30 MB')
+        if hashlib.sha256(data).hexdigest() != ref.get('sha256'):
+            raise ValueError('Image source hash mismatch')
+        probe = read_json(subprocess.check_output([
+            'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height', '-of', 'json', str(path),
+        ], text=True))['streams'][0]
+        width, height = probe['width'], probe['height']
+        if width < KLING45_IMAGE_MIN_DIM or height < KLING45_IMAGE_MIN_DIM:
+            raise ValueError('KLING45_IMAGE_DIMENSIONS: reference image width and height must be at least 300px')
+        if width * 2 > height * 5 or height * 2 > width * 5:
+            raise ValueError('KLING45_IMAGE_ASPECT: reference image aspect ratio must be between 2:5 and 5:2')
+        measured.append({'nodeId': node, 'path': ref['path'], 'sha256': ref['sha256'],
+                         'sha1': hashlib.sha1(data).hexdigest(), 'width': width, 'height': height})
+    return measured
+
+
+def validate_remote_images(task, evidence, params=None):
+    if not is_kling45_image2video(task):
+        return
+    for item in evidence:
+        node = item['nodeId']
+        source = cli(['node', node, '-p', task['projectUuid']])
+        data = source['data']
+        urls = data.get('url', [])
+        meta = data.get('resourceMeta', {}).get('items', [])
+        if (source.get('nodeKey') != node or data.get('type') != 'image'
+                or len(urls) != 1 or not nonempty_string(urls[0])):
+            raise ValueError('Actual image source differs from local image2video reference')
+        if meta:
+            first = meta[0]
+            if first.get('kind') not in (None, 'image'):
+                raise ValueError('Actual image source differs from local image2video reference')
+            if item.get('sha1') and first.get('hashSha1') and first.get('hashSha1') != item['sha1']:
+                raise ValueError('Actual image source differs from local image2video reference')
+            if item.get('width') and first.get('width') and first.get('width') != item['width']:
+                raise ValueError('Actual image source differs from local image2video reference')
+            if item.get('height') and first.get('height') and first.get('height') != item['height']:
+                raise ValueError('Actual image source differs from local image2video reference')
+        if params is not None:
+            refs = [x for x in params.get('imageList', []) if x['nodeId'] == node]
+            if len(refs) != 1 or refs[0].get('url') != urls[0]:
+                raise ValueError('Stale image URL in actual image2video inputs')
+            if params.get('mixedList') is not None:
+                mixed = [x for x in params['mixedList'] if x['nodeId'] == node]
+                if len(mixed) != 1 or mixed[0].get('url') != urls[0] or mixed[0].get('mediaType') not in (None, 'image'):
+                    raise ValueError('Stale image in mixed media inputs')
 
 
 def supports_ratio_setting(task):
@@ -279,7 +387,7 @@ def probe_audio_seconds(path):
 
 def validate_audio_references(project, task):
     wan = is_wan3(task)
-    magi = is_magi2(task)
+    magi = is_magi(task)
     if not (wan or magi) and task.get('modeType') != 'frames2video':
         return None
     types = task.get('mediaTypes')
@@ -287,8 +395,9 @@ def validate_audio_references(project, task):
             or any(kind not in ('image', 'audio', 'video') for kind in types.values())):
         raise ValueError('Complete mediaTypes required; unknown inputs cannot bypass audio checks')
     audio_ids = [node for node in task['mediaNodeIds'] if types[node] == 'audio']
-    if magi and len(audio_ids) > 5:
-        raise ValueError('MAGI_AUDIO_LIMIT: at most five audio references')
+    max_magi_audio = 10 if is_magi25(task) else 5
+    if magi and len(audio_ids) > max_magi_audio:
+        raise ValueError(f'MAGI_AUDIO_LIMIT: at most {max_magi_audio} audio references')
     refs = task.get('audioReferences', {})
     if not isinstance(refs, dict) or set(refs) != set(audio_ids):
         raise ValueError('audioReferences must map every audio node to its local path and sha256')
@@ -333,9 +442,14 @@ def validate_remote_audio(task, evidence, params=None):
             continue
         urls = data.get('url', [])
         items = data.get('resourceMeta', {}).get('items', [])
-        if (len(urls) != 1 or not nonempty_string(urls[0]) or len(items) != 1
-                or items[0].get('kind') != 'audio'
-                or items[0].get('hashSha1') != measured[node]['sha1']):
+        if len(urls) != 1 or not nonempty_string(urls[0]) or len(items) != 1 or items[0].get('kind') != 'audio':
+            raise ValueError('Actual audio source cannot be matched to the measured local file')
+        remote_sha1 = items[0].get('hashSha1')
+        url_stem = pathlib.PurePosixPath(urlparse(urls[0]).path).stem.lower()
+        hash_ok = (remote_sha1 == measured[node]['sha1']) if remote_sha1 else (
+            bool(re.fullmatch(r'[0-9a-f]{64}', url_stem)) and url_stem == measured[node]['sha256'].lower()
+        )
+        if not hash_ok:
             raise ValueError('Actual audio source cannot be matched to the measured local file')
         if params is not None:
             refs = [ref for ref in params.get('audioList', []) if ref['nodeId'] == node]
@@ -363,6 +477,7 @@ def supports_extend_prompt(model):
                          '可灵 4.0', 'Kling 4.0', 'kling-v4',
                          '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
                          'MAGI-2', 'magi-2',
+                         'MAGI-2.5', 'magi-2.5',
                          'HappyWan', 'happywan')
 
 
@@ -370,7 +485,8 @@ def supports_enable_sound(model):
     # These schemas do not expose a sound toggle.
     return model not in ('可灵 4.0', 'Kling 4.0', 'kling-v4',
                          '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
-                         'MAGI-2', 'magi-2')
+                         'MAGI-2', 'magi-2',
+                         'MAGI-2.5', 'magi-2.5')
 
 
 def video_inputs(task):
@@ -412,11 +528,14 @@ def preflight(project, task):
         # Some CLI models persist the canonical key or localized display name.
         # Resolve the requested model through the official CLI, never a task-supplied alias.
         schema = cli(['model', task['model']])
-        accepted_names = {schema.get('modelKey'), schema.get('modelName'),
-                          (schema.get('schema') or {}).get('modelName')}
+        accepted_names = {value.strip() for value in (
+                              schema.get('modelKey'), schema.get('modelName'),
+                              (schema.get('schema') or {}).get('modelName'))
+                          if isinstance(value, str)}
         model_matches = (schema.get('modality') == 'video'
                          and bool(schema.get('modelKey'))
-                         and params['model'] in accepted_names)
+                         and isinstance(params.get('model'), str)
+                         and params['model'].strip() in accepted_names)
     if (params['settings'] != expected or not model_matches
             or params['modeType'] != task.get('modeType', 'mixed2video')):
         raise ValueError('Node settings differ from project-locked task')
@@ -429,7 +548,7 @@ def preflight(project, task):
     ids = [x['nodeId'] for x in media]
     if len(ids) != len(set(ids)) or set(ids) != set(task['mediaNodeIds']):
         raise ValueError('Actual media references differ')
-    if is_wan3(task) or is_magi2(task) or task.get('modeType') == 'frames2video' or is_direct_prompt(task):
+    if is_wan3(task) or is_magi(task) or task.get('modeType') in ('frames2video', 'image2video') or is_direct_prompt(task):
         for kind in ('image', 'audio', 'video'):
             if any(task['mediaTypes'][ref['nodeId']] != kind for ref in params.get(kind + 'List', [])):
                 raise ValueError('Actual media types differ from local audio audit')
@@ -440,6 +559,15 @@ def preflight(project, task):
         image_order = [node for node in task['mediaNodeIds'] if task['mediaTypes'][node] == 'image']
         if [x['nodeId'] for x in params.get('imageList', [])] != image_order:
             raise ValueError('Actual first/last image order differs')
+    elif task.get('modeType') == 'image2video':
+        if params.get('audioList') or params.get('videoList'):
+            raise ValueError('KLING45_IMAGE2VIDEO_MEDIA: audio/video inputs are prohibited in image2video')
+        if [x['nodeId'] for x in params.get('imageList', [])] != task['mediaNodeIds']:
+            raise ValueError('Actual image2video image order differs')
+        if params.get('imageListOrder') is not None and params['imageListOrder'] != task['mediaNodeIds']:
+            raise ValueError('Actual imageListOrder differs')
+        if params.get('mixedListOrder') is not None and params['mixedListOrder'] != task['mediaNodeIds']:
+            raise ValueError('Mixed reference order differs')
     else:
         actual_order = params.get('mixedListOrder')
         if task.get('modeType') == 'text2video' and actual_order is None:
@@ -457,10 +585,12 @@ def preflight(project, task):
     if frames and [x['nodeId'] for x in params.get('imageList', [])] != [x['nodeId'] for x in frames]:
         raise ValueError('Actual first/last image order differs')
     validate_remote_frames(task, frames, params)
+    images = validate_image_references(project, task)
+    validate_remote_images(task, images, params)
     hash_key = 'twoPromptSha256' if is_direct_prompt(task) else 'threePromptSha256'
     return {'projectLock': lock, hash_key: [hashlib.sha256(x.encode()).hexdigest() for x in bodies],
             'settings': expected, 'mediaAndEdges': 'PASS', 'audioReferences': audio,
-            'frameReferences': frames}
+            'frameReferences': frames, 'imageReferences': images}
 
 
 def main():
@@ -484,7 +614,8 @@ def main():
     lock, body = validate_task(args.project_dir, task, require_binding=args.action != 'check')
     if args.action == 'check':
         print(json.dumps({'status': 'PASS', 'projectLock': lock,
-                          'audioReferences': validate_audio_references(args.project_dir, task)}, ensure_ascii=False)); return
+                          'audioReferences': validate_audio_references(args.project_dir, task),
+                          'imageReferences': validate_image_references(args.project_dir, task)}, ensure_ascii=False)); return
     if args.action == 'create':
         if task.get('videoNodeId'):
             raise ValueError('Task already has videoNodeId; no duplicate creation')
@@ -492,6 +623,7 @@ def main():
             raise ValueError('Creating video nodes with connected text nodes is prohibited; set connectTextNode=false')
         validate_remote_audio(task, validate_audio_references(args.project_dir, task))
         validate_remote_frames(task, validate_frame_references(args.project_dir, task))
+        validate_remote_images(task, validate_image_references(args.project_dir, task))
         command = ['node', '--x', str(task['x']), '--y', str(task['y']), 'create', task['name'], '-p', task['projectUuid'], '-t', 'video']
         settings = [f"model={task['model']}", f"modeType={task.get('modeType', 'mixed2video')}"]
         if supports_ratio_setting(task):

@@ -124,6 +124,16 @@ Wan 3.0 任务须用 `mediaTypes` 完整声明每个 `mediaNodeIds` 的类型（
 
 超限先按完整交流与说话者组合拆单元，原句、说话人、音色和剧情顺序不变，并检查新接点的人物站坐／位置继承。旧已完成素材与历史任务不批量改写；旧任务下次进入受影响创建或运行时才补当前字段，不绕过门禁继续提交。
 
+<a id="kling45-image2video"></a>
+### Kling 4.5 Preview 图片参考模式（`image2video`）门禁
+
+依据 `libtv model kling-v4-5` 的真实 schema，`video-format-gate.py` 放行 `Kling 4.5 Preview`（`kling-v4-5` / `可灵 4.5`）的 `modeType: "image2video"` 模式，并强制执行以下规则：
+
+- **1–9 张纯图片参考、禁止音频/视频节点**：`mediaNodeIds` 数量必须为 `1–9`，`mediaTypes` 必须完整声明且全部为 `"image"`；禁止携带 `audioReferences`、`frameReferences` 或任何音视频入边。
+- **比例、清晰度与时长**：`ratio` 从剧级画幅锁派生（如 `16:9` / `9:16`，禁止 `adaptive`）；`resolution` 仅允许 `"480p"` 或 `"1080p"`；`durationSeconds` 仅允许 `3–45` 整数秒；不发送不支持的 `enableSound` 与 `extendPrompt`。
+- **直写提示词**：强制要求 `"connectTextNode": false`（无文本节点时记录 `twoPromptSha256`）。
+- **本地与远端校验**：提供 `imageReferences` 时按 schema 核对本地 SHA-256、格式（`jpg/jpeg/png`）、单张大小 `≤ 30 MB`、宽高 `≥ 300px` 及宽高比 `2:5–5:2`；`create` 与 `run` 前回读每个远端上游节点，确认类型为 `image`、URL 一致、顺序严格匹配且 `audioList / videoList / textList` 为空。
+
 ## 4. 唯一视频执行入口
 
 ```sh

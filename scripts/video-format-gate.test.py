@@ -151,6 +151,41 @@ class GateTests(unittest.TestCase):
             with self.subTest(seconds=seconds), self.assertRaisesRegex(ValueError, 'MAGI_AUDIO_LIMIT'):
                 gate.validate_task(self.root, self.audio_task(seconds, model='MAGI-2'))
 
+    def test_magi25_supports_1080p_ten_audio_limit_and_native_audio_sha256(self):
+        # MAGI-2.5 allows up to 10 audio refs (2-30s each, <=30s total), no enableSound/extendPrompt
+        task_ten = self.audio_task((3,) * 10, model='MAGI-2.5', resolution='1080p', durationSeconds=12, connectTextNode=False)
+        del task_ten['textNodeId']
+        self.assertEqual(gate.validate_audio_references(self.root, task_ten)['totalSeconds'], 30)
+        with self.assertRaisesRegex(ValueError, 'MAGI_AUDIO_LIMIT'):
+            gate.validate_task(self.root, self.audio_task((2,) * 11, model='MAGI-2.5', resolution='1080p'))
+        # Native LibTV audio node without hashSha1 verifies via 64-hex sha256 URL stem
+        task = self.audio_task((14,), model='MAGI-2.5', resolution='1080p', durationSeconds=12, connectTextNode=False)
+        del task['textNodeId']
+        sha256 = task['audioReferences']['audio-0']['sha256']
+        native_url = f'https://libtv-res.liblib.art/audio/{sha256}.wav'
+        def create_resp(args):
+            if 'create' in args:
+                return {'nodeKey': 'v-m25'}
+            if args[1] == 'person':
+                return {'nodeKey': 'person', 'data': {'type': 'image'}}
+            return {'nodeKey': 'audio-0', 'data': {'type': 'audio', 'url': [native_url],
+                    'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 14.0}]}}}
+        with patch.object(gate, 'cli', side_effect=create_resp) as remote:
+            self.invoke('create', task)
+        cmd = next(c.args[0] for c in remote.call_args_list if 'create' in c.args[0])
+        settings = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == '-s']
+        self.assertEqual(settings, ['model=MAGI-2.5', 'modeType=mixed2video', 'ratio=9:16', 'resolution=1080p', 'duration=12', 'count=1'])
+        self.assertFalse(any(s.startswith(('enableSound=', 'extendPrompt=')) for s in settings))
+        # Mismatched sha256 in native URL must still be rejected
+        bad_url = 'https://libtv-res.liblib.art/audio/' + ('0' * 64) + '.wav'
+        def bad_resp(args):
+            if args[1] == 'person':
+                return {'nodeKey': 'person', 'data': {'type': 'image'}}
+            return {'nodeKey': 'audio-0', 'data': {'type': 'audio', 'url': [bad_url],
+                    'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 14.0}]}}}
+        with patch.object(gate, 'cli', side_effect=bad_resp), self.assertRaisesRegex(ValueError, 'Actual audio source'):
+            self.invoke('create', task)
+
     def test_audio_duration_cannot_be_unknown_nonfinite_or_without_audio(self):
         task = self.audio_task((8,))
         path = self.root / task['audioReferences']['audio-0']['path']
@@ -964,6 +999,214 @@ class GateTests(unittest.TestCase):
             params['textList'] = [{'nodeId': 'stale-text'}]
             with patch.object(gate, 'cli', side_effect=responses), self.assertRaisesRegex(ValueError, 'Stale textList'):
                 gate.preflight(self.root, task)
+
+    def kling45_image2video_task(self, count=4, resolution='480p', duration=5,
+                                 with_refs=False, **overrides):
+        self.lock.update(orientation='landscape', aspectRatio='16:9',
+                         timelineWidth=1920, timelineHeight=1080)
+        self.write_lock()
+        ids = [f'img-{i}' for i in range(1, count + 1)]
+        body = '画幅：16:9\n' + '\n'.join(f'{{{{Node {n}}}}}' for n in ids)
+        extra = {}
+        if with_refs:
+            refs = {}
+            for node in ids:
+                path = self.root / f'{node}.png'
+                path.write_bytes(f'bytes-{node}'.encode())
+                refs[node] = {'path': path.name,
+                              'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+            extra['imageReferences'] = refs
+        params = {
+            'model': 'Kling 4.5 Preview', 'modeType': 'image2video',
+            'resolution': resolution, 'durationSeconds': duration,
+            'mediaNodeIds': ids, 'mediaTypes': {n: 'image' for n in ids},
+            'connectTextNode': False, **extra, **overrides,
+        }
+        task = self.task(body, **params)
+        task.pop('textNodeId', None)
+        task.pop('enableSound', None)
+        return task
+
+    def kling45_image2video_responses(self, task, native_generated=False):
+        body = (self.root / task['promptPath']).read_text(encoding='utf-8')
+        ids = task['mediaNodeIds']
+        params = {
+            'prompt': body, 'model': 'Kling 4.5 Preview', 'modeType': 'image2video',
+            'settings': {'ratio': self.lock['aspectRatio'],
+                         'resolution': task['resolution'],
+                         'duration': task['durationSeconds']},
+            'advancedSettings': {}, 'textList': [], 'audioList': [], 'videoList': [],
+            'imageList': [{'nodeId': n, 'url': 'https://example.test/' + n} for n in ids],
+            'imageListOrder': list(ids),
+            'mixedListOrder': list(ids),
+            'mixedList': [{'nodeId': n, 'url': 'https://example.test/' + n, 'mediaType': 'image'} for n in ids],
+        }
+        graph = {'edges': [{'source': n, 'target': task['videoNodeId']} for n in ids]}
+        sources = []
+        for n in ids:
+            meta = {'kind': 'image', 'width': 1920, 'height': 1080}
+            if not native_generated and (self.root / f'{n}.png').exists():
+                meta['hashSha1'] = hashlib.sha1((self.root / f'{n}.png').read_bytes()).hexdigest()
+            sources.append({'nodeKey': n, 'data': {
+                'type': 'image', 'url': ['https://example.test/' + n],
+                'resourceMeta': {'items': [meta]},
+            }})
+        return [{'data': {'params': params}}, graph, *sources]
+
+    def test_kling45_image2video_create_and_preflight_480p_and_1080p(self):
+        probe = json.dumps({'streams': [{'width': 1920, 'height': 1080}]})
+        for model, resolution, duration, count, native in [
+            ('Kling 4.5 Preview', '480p', 5, 4, False),
+            ('Kling 4.5 Preview', '1080p', 15, 5, True),
+            ('kling-v4-5', '480p', 3, 1, False),
+            ('可灵 4.5', '1080p', 45, 9, True),
+        ]:
+            task = self.kling45_image2video_task(count=count, resolution=resolution,
+                                                 duration=duration, with_refs=True, model=model)
+            with self.subTest(model=model, resolution=resolution, count=count), \
+                    patch.object(gate.subprocess, 'check_output', return_value=probe):
+                self.invoke('check', task)
+                responses = self.kling45_image2video_responses({**task, 'videoNodeId': 'v-k45'},
+                                                               native_generated=native)
+                sources = {node['nodeKey']: node for node in responses[2:]}
+                def create_response(args):
+                    return {'nodeKey': 'v-k45'} if 'create' in args else sources[args[1]]
+                with patch.object(gate, 'cli', side_effect=create_response) as remote:
+                    self.invoke('create', task)
+                command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
+                settings = [command[i + 1] for i, arg in enumerate(command) if arg == '-s']
+                self.assertEqual(settings, [
+                    f'model={model}', 'modeType=image2video', 'ratio=16:9',
+                    f'resolution={resolution}', f'duration={duration}', 'count=1',
+                ])
+                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '--left'],
+                                 task['mediaNodeIds'])
+                self.assertNotIn('--run', command)
+                saved = json.loads((self.root / 'task.json').read_text())
+                self.assertIs(saved['connectTextNode'], False)
+                self.assertEqual(saved['videoNodeId'], 'v-k45')
+                preflight_calls = list(responses)
+                if model != 'Kling 4.5 Preview':
+                    schema = {'modality': 'video', 'modelKey': 'kling-v4-5',
+                              'modelName': 'Kling 4.5 Preview ', 'schema': {'modelName': '可灵 4.5'}}
+                    preflight_calls = [responses[0], responses[1], schema, *responses[2:]]
+                with patch.object(gate, 'cli', side_effect=preflight_calls):
+                    evidence = gate.preflight(self.root, saved)
+                self.assertEqual(evidence['twoPromptSha256'], [task['promptSha256']] * 2)
+                self.assertNotIn('threePromptSha256', evidence)
+                self.assertEqual(evidence['settings'],
+                                 {'resolution': resolution, 'duration': duration, 'ratio': '16:9'})
+                self.assertEqual(len(evidence['imageReferences']), count)
+
+    def test_kling45_image2video_rejects_audio_video_count_resolution_duration_and_text_wiring(self):
+        # Reject non-Kling models using image2video
+        for other_model in ('HappyWan', 'Seedance 2.6', 'Wan 3.0'):
+            bad = self.kling45_image2video_task(count=2, model=other_model)
+            with self.subTest(other_model=other_model), self.assertRaisesRegex(ValueError, 'Kling 4.5'):
+                gate.validate_task(self.root, bad)
+        # Reject 0 images and 10 images
+        for count in (0, 10):
+            bad = self.kling45_image2video_task(count=count)
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'KLING45_IMAGE2VIDEO_LIMIT'):
+                gate.validate_task(self.root, bad)
+        # Reject audio or video nodes and audioReferences
+        base = self.kling45_image2video_task(count=2)
+        for label, change, regex in [
+            ('audio-type', {'mediaTypes': {'img-1': 'image', 'img-2': 'audio'}}, 'KLING45_IMAGE2VIDEO_MEDIA'),
+            ('video-type', {'mediaTypes': {'img-1': 'image', 'img-2': 'video'}}, 'KLING45_IMAGE2VIDEO_MEDIA'),
+            ('audio-refs', {'audioReferences': {'img-2': {'path': 'a.wav', 'sha256': '0'}}}, 'KLING45_IMAGE2VIDEO_MEDIA'),
+            ('frame-refs', {'frameReferences': {'img-1': {}}}, 'frameReferences'),
+            ('bad-res-720p', {'resolution': '720p'}, 'KLING45_RESOLUTION'),
+            ('bad-res-upper', {'resolution': '480P'}, 'KLING45_RESOLUTION'),
+            ('dur-too-short', {'durationSeconds': 2}, 'KLING45_DURATION'),
+            ('dur-too-long', {'durationSeconds': 46}, 'KLING45_DURATION'),
+            ('dur-float', {'durationSeconds': 5.5}, 'KLING45_DURATION'),
+            ('dur-bool', {'durationSeconds': True}, 'KLING45_DURATION'),
+            ('connect-text-true', {'connectTextNode': True, 'textNodeId': 't1'}, 'connectTextNode=false'),
+        ]:
+            with self.subTest(label=label), patch.object(gate, 'cli') as remote:
+                with self.assertRaisesRegex(ValueError, regex):
+                    self.invoke('check', {**base, **change})
+                remote.assert_not_called()
+        no_connect = dict(base)
+        del no_connect['connectTextNode']
+        with self.assertRaisesRegex(ValueError, 'connectTextNode=false'):
+            gate.validate_task(self.root, no_connect)
+
+    def test_kling45_image2video_local_image_constraints_and_remote_checks(self):
+        task = self.kling45_image2video_task(count=2, with_refs=True)
+        # Aspect ratio boundary: 750x300 (2.5) passes; 751x300 (>2.5) and 299x300 (<300) fail.
+        for size, valid, regex in [
+            ((750, 300), True, None),
+            ((300, 750), True, None),
+            ((751, 300), False, 'KLING45_IMAGE_ASPECT'),
+            ((300, 751), False, 'KLING45_IMAGE_ASPECT'),
+            ((299, 500), False, 'KLING45_IMAGE_DIMENSIONS'),
+            ((500, 299), False, 'KLING45_IMAGE_DIMENSIONS'),
+        ]:
+            probe = json.dumps({'streams': [{'width': size[0], 'height': size[1]}]})
+            with self.subTest(size=size), patch.object(gate.subprocess, 'check_output', return_value=probe):
+                if valid:
+                    gate.validate_task(self.root, task)
+                else:
+                    with self.assertRaisesRegex(ValueError, regex):
+                        gate.validate_task(self.root, task)
+        # Unsupported format (.webp)
+        webp = self.root / 'bad.webp'
+        webp.write_bytes(b'webp')
+        bad_fmt = self.kling45_image2video_task(count=1)
+        bad_fmt['imageReferences'] = {'img-1': {'path': 'bad.webp', 'sha256': hashlib.sha256(b'webp').hexdigest()}}
+        with self.assertRaisesRegex(ValueError, 'KLING45_IMAGE_FORMAT'):
+            gate.validate_task(self.root, bad_fmt)
+        # Changed bytes after hashing
+        (self.root / 'img-1.png').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+            gate.validate_task(self.root, task)
+        # Remote create check blocks audio source disguised as image
+        clean = self.kling45_image2video_task(count=2, with_refs=True)
+        probe = json.dumps({'streams': [{'width': 1920, 'height': 1080}]})
+        with patch.object(gate.subprocess, 'check_output', return_value=probe), \
+                patch.object(gate, 'cli', return_value={'nodeKey': 'img-1', 'data': {'type': 'audio', 'url': ['https://example.test/a']}}) as remote:
+            with self.assertRaisesRegex(ValueError, 'Actual image source'):
+                self.invoke('create', clean)
+            self.assertFalse(any('create' in call.args[0] for call in remote.call_args_list))
+
+    def test_kling45_image2video_preflight_blocks_order_audio_stale_url_ratio_and_textlist(self):
+        task = self.kling45_image2video_task(count=3, with_refs=True, videoNodeId='v-k45')
+        probe = json.dumps({'streams': [{'width': 1920, 'height': 1080}]})
+        for conflict in ('reversed-images', 'bad-imageListOrder', 'bad-mixedListOrder',
+                         'stale-image-url', 'stale-mixed-url', 'audio-injected',
+                         'adaptive-ratio', 'stale-textlist', 'missing-edge', 'remote-sha1'):
+            responses = self.kling45_image2video_responses(task)
+            params = responses[0]['data']['params']
+            if conflict == 'reversed-images':
+                params['imageList'].reverse()
+            elif conflict == 'bad-imageListOrder':
+                params['imageListOrder'].reverse()
+            elif conflict == 'bad-mixedListOrder':
+                params['mixedListOrder'].reverse()
+            elif conflict == 'stale-image-url':
+                params['imageList'][0]['url'] = 'https://example.test/stale'
+            elif conflict == 'stale-mixed-url':
+                params['mixedList'][0]['url'] = 'https://example.test/stale'
+            elif conflict == 'audio-injected':
+                params['audioList'] = [{'nodeId': 'a-bad', 'url': 'https://example.test/a'}]
+            elif conflict == 'adaptive-ratio':
+                params['settings']['ratio'] = 'adaptive'
+            elif conflict == 'stale-textlist':
+                params['textList'] = [{'nodeId': 't-stale'}]
+            elif conflict == 'missing-edge':
+                responses[1]['edges'].pop()
+            elif conflict == 'remote-sha1':
+                responses[2]['data']['resourceMeta']['items'][0]['hashSha1'] = 'wrong-sha1'
+            with self.subTest(conflict=conflict), \
+                    patch.object(gate.subprocess, 'check_output', return_value=probe), \
+                    patch.object(gate, 'cli', side_effect=responses), \
+                    patch.object(gate.subprocess, 'run') as paid_run:
+                with self.assertRaises(ValueError):
+                    self.invoke('run', task)
+                paid_run.assert_not_called()
+                self.assertNotIn('runDispatched', json.loads((self.root / 'task.json').read_text()))
 
     def test_project_inputs_cannot_escape_or_be_symlinks(self):
         self.task()
