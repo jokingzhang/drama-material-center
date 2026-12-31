@@ -1,18 +1,23 @@
 import {
   BookOpenText,
   Check,
+  CheckCircle2,
+  CircleDashed,
   Copy,
   FileText,
   Film,
   ImageOff,
+  Maximize2,
   Pause,
+  PictureInPicture2,
   Play,
   Volume2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { galleryKeyframes, numberedKeyframes, type Keyframe } from "../lib/keyframePlayer";
 import { getMaterialSummary } from "../lib/materials";
+import { playableShotVideos } from "../lib/shotReview";
 import {
   assetVersionTag,
   deduplicateCurrentStoryAssets,
@@ -28,6 +33,7 @@ import { AssetModifiedTime } from "./AssetModifiedTime";
 import { FilePreviewDialog } from "./FilePreviewDialog";
 import { KeyframePlayerButton } from "./KeyframePlayerDialog";
 import { PreviewPane } from "./PreviewPane";
+import { ShotReviewContext } from "./ShotReviewPlayer";
 
 const materialTypeCopy: Record<string, string> = {
   "story.source": "全剧剧本",
@@ -242,24 +248,41 @@ function StoryAudioCard({ asset, label, index = 0 }: { asset: StoryAssetLink; la
   );
 }
 
+function formatSecondsShort(seconds?: number) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return `${seconds >= 10 ? seconds.toFixed(1).replace(/\.0$/, "") : seconds.toFixed(1)}s`;
+}
+
 function StoryPromptCard({
   projectId,
   asset,
   label,
   index = 0,
   onOpen,
+  onOpenVideo,
 }: {
   projectId: string;
   asset: StoryAssetLink;
   label?: string;
   index?: number;
   onOpen: (asset: StoryAssetLink) => void;
+  onOpenVideo?: (video: StoryAssetLink) => void;
 }) {
   const [preview, setPreview] = useState({ summary: "", duration: "" });
+  const review = useContext(ShotReviewContext);
+  const inlineRef = useRef<HTMLVideoElement>(null);
+  const [localVideoId, setLocalVideoId] = useState<string>();
   const { state: copyState, copy } = useQuickCopyAsset(asset);
   const unitCode = shotUnitCode(asset);
   const version = assetVersionTag(asset.name);
   const isPrompt = asset.materialType === "prompt.video";
+  const playableVideos = playableShotVideos(asset);
+  const selectedId = review ? review.selections[asset.path] : localVideoId;
+  const activeVideo = playableVideos.find((video) => video.assetId === selectedId) ?? playableVideos[0];
+  const hasVideo = Boolean(activeVideo?.url);
+  const isVideoAccepted = activeVideo?.status === "ACCEPTED";
+  const activeVideoVersion = activeVideo ? assetVersionTag(activeVideo.name) : undefined;
+  const activeVideoDuration = formatSecondsShort(activeVideo?.durationSeconds);
 
   useEffect(() => {
     if (!asset.url) return;
@@ -276,60 +299,144 @@ function StoryPromptCard({
   }, [asset.path, asset.url, isPrompt, projectId]);
 
   const title = label || asset.name.replace(/\.[^.]+$/, "");
+  const cardStateClass = hasVideo
+    ? ` has-linked-video${isVideoAccepted ? " is-video-accepted" : ""}`
+    : isPrompt
+      ? " is-pending-video"
+      : "";
 
   return (
     <article
-      className="story-doc-card spotlight-card"
+      className={`story-doc-card spotlight-card${cardStateClass}`}
       data-reveal=""
+      data-video-state={hasVideo ? (isVideoAccepted ? "accepted" : "draft") : isPrompt ? "pending" : "doc"}
       style={{ "--stagger": Math.min(index, 7) } as CSSProperties}
       onPointerMove={updateSpotlightPosition}
     >
-      <button
-        type="button"
-        className="story-doc-card-trigger"
-        onClick={() => onOpen(asset)}
-        disabled={!asset.url}
-        aria-label={`查看${title}详情`}
-      >
-        <div className="story-doc-card-head">
-          <div className="story-doc-badges">
-            {unitCode ? (
-              <span className="story-unit-badge">{unitCode}</span>
-            ) : (
-              <span className="story-doc-type-chip"><FileText size={13} aria-hidden="true" />{materialTypeCopy[asset.materialType] ?? asset.materialType}</span>
-            )}
-            {preview.duration && (
-              <span className="story-duration-pill" aria-label={`总时长 ${preview.duration}`}>{preview.duration}</span>
-            )}
-            {version && <span className="story-version-pill">{version}</span>}
+      {hasVideo && activeVideo?.url && (
+        <div className="story-doc-video-stage">
+          <div className="story-doc-video-frame">
+            <video
+              key={activeVideo.assetId}
+              ref={inlineRef}
+              src={activeVideo.url}
+              controls
+              playsInline
+              preload="metadata"
+              aria-label={`预览 ${title} 关联视频`}
+            />
           </div>
-          <span className={`story-state-pill state-${asset.status.toLowerCase()}`}>
-            <i className="state-dot" />
-            {assetStatusCopy[asset.status] ?? asset.status}
-          </span>
+          <div className="story-doc-video-bar">
+            <div className="story-doc-video-meta" title={activeVideo.note ?? activeVideo.name}>
+              <span className={`story-video-status-pill${isVideoAccepted ? " is-accepted" : ""}`}>
+                {isVideoAccepted ? <CheckCircle2 size={12} aria-hidden="true" /> : <Film size={12} aria-hidden="true" />}
+                {isVideoAccepted ? "已定视频" : "已出样片"}
+              </span>
+              {activeVideo.resolution && (
+                <span className={`story-video-spec-pill${activeVideo.resolution.toLowerCase() === "480p" ? " is-draft-res" : ""}`}>
+                  {activeVideo.resolution}
+                </span>
+              )}
+              {activeVideoDuration && <span className="story-video-spec-pill">{activeVideoDuration}</span>}
+              {activeVideoVersion && <span className="story-version-pill">{activeVideoVersion}</span>}
+            </div>
+            <div className="story-doc-video-actions">
+              {playableVideos.length > 1 && (
+                <span className="story-video-switcher" role="group" aria-label="切换关联视频版本">
+                  {playableVideos.map((candidate, candidateIndex) => (
+                    <button
+                      key={candidate.assetId}
+                      type="button"
+                      className={candidate.assetId === activeVideo.assetId ? "is-active" : ""}
+                      onClick={() => review ? review.select(asset.path, candidate.assetId) : setLocalVideoId(candidate.assetId)}
+                      title={candidate.name}
+                    >
+                      {assetVersionTag(candidate.name) ?? `#${candidateIndex + 1}`}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {review && (
+                <button
+                  type="button"
+                  className="story-video-expand-btn"
+                  onClick={() => review.start(asset, inlineRef.current)}
+                  title="从这一镜开始摸鱼审片"
+                  aria-label={`从 ${asset.unitId ?? title} 开始小窗审片`}
+                >
+                  <PictureInPicture2 size={13} aria-hidden="true" />小窗
+                </button>
+              )}
+              <button
+                type="button"
+                className="story-video-expand-btn"
+                onClick={() => (onOpenVideo ? onOpenVideo(activeVideo) : onOpen(activeVideo))}
+                title={`大图预览 ${activeVideo.name}`}
+                aria-label={`大图预览 ${title} 视频`}
+              >
+                <Maximize2 size={12} aria-hidden="true" />
+                <span>大图</span>
+              </button>
+            </div>
+          </div>
+          {activeVideo.note && <p className="story-doc-video-note" title={activeVideo.note}>{activeVideo.note}</p>}
         </div>
+      )}
 
-        <strong className="story-doc-title" title={title}>{title}</strong>
-        <p className="story-doc-excerpt">{preview.summary || "点击查看文档内容与完整详情"}</p>
-
-        <div className="story-doc-foot">
-          <AssetModifiedTime updatedAt={asset.updatedAt} />
-          <span className="story-doc-filename" title={asset.name}>{asset.name}</span>
-        </div>
-      </button>
-
-      {asset.url && (
+      <div className="story-doc-card-body">
         <button
           type="button"
-          className={`story-card-copy-btn${copyState === "copied" ? " is-copied" : ""}`}
-          onClick={(event) => void copy(event)}
-          title="一键复制全文"
-          aria-label={`复制 ${title}`}
+          className="story-doc-card-trigger"
+          onClick={() => onOpen(asset)}
+          disabled={!asset.url}
+          aria-label={`查看${title}详情`}
         >
-          {copyState === "copied" ? <Check size={13} /> : <Copy size={13} />}
-          <span>{copyState === "copied" ? "已复制" : "复制"}</span>
+          <div className="story-doc-card-head">
+            <div className="story-doc-badges">
+              {unitCode ? (
+                <span className="story-unit-badge">{unitCode}</span>
+              ) : (
+                <span className="story-doc-type-chip"><FileText size={13} aria-hidden="true" />{materialTypeCopy[asset.materialType] ?? asset.materialType}</span>
+              )}
+              {preview.duration && (
+                <span className="story-duration-pill" aria-label={`总时长 ${preview.duration}`}>{preview.duration}</span>
+              )}
+              {version && <span className="story-version-pill">{version}</span>}
+              {isPrompt && !hasVideo && (
+                <span className="story-video-pending-pill">
+                  <CircleDashed size={11} aria-hidden="true" />
+                  待生成
+                </span>
+              )}
+            </div>
+            <span className={`story-state-pill state-${asset.status.toLowerCase()}`}>
+              <i className="state-dot" />
+              {assetStatusCopy[asset.status] ?? asset.status}
+            </span>
+          </div>
+
+          <strong className="story-doc-title" title={title}>{title}</strong>
+          <p className="story-doc-excerpt">{preview.summary || "点击查看文档内容与完整详情"}</p>
+
+          <div className="story-doc-foot">
+            <AssetModifiedTime updatedAt={asset.updatedAt} />
+            <span className="story-doc-filename" title={asset.name}>{asset.name}</span>
+          </div>
         </button>
-      )}
+
+        {asset.url && (
+          <button
+            type="button"
+            className={`story-card-copy-btn${copyState === "copied" ? " is-copied" : ""}`}
+            onClick={(event) => void copy(event)}
+            title="一键复制全文"
+            aria-label={`复制 ${title}`}
+          >
+            {copyState === "copied" ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copyState === "copied" ? "已复制" : "复制"}</span>
+          </button>
+        )}
+      </div>
     </article>
   );
 }
@@ -475,6 +582,7 @@ interface StoryAssetGalleryProps {
   projectId: string;
   assets: StoryAssetLink[];
   onOpen: StoryAssetOpenHandler;
+  onOpenVideo?: (video: StoryAssetLink) => void;
   labels?: Record<string, string>;
   emptyCopy?: string;
   showEmpty?: boolean;
@@ -490,6 +598,7 @@ export function StoryAssetGallery({
   projectId,
   assets,
   onOpen,
+  onOpenVideo,
   labels = {},
   emptyCopy = "暂未登记素材。",
   showEmpty = false,
@@ -503,6 +612,15 @@ export function StoryAssetGallery({
   const audioAssets = uniqueAssets.filter((asset) => asset.kind === "audio");
   const docAssets = uniqueAssets.filter((asset) => asset.kind === "story");
   const visualAssets = uniqueAssets.filter((asset) => asset.kind !== "audio" && asset.kind !== "story");
+  const allLinkedVideos = useMemo(() => {
+    const seen = new Map<string, StoryAssetLink>();
+    for (const doc of docAssets) {
+      for (const video of doc.linkedVideos ?? []) {
+        if (video.url) seen.set(video.assetId, video);
+      }
+    }
+    return [...seen.values()];
+  }, [docAssets]);
 
   const frames = useMemo(
     () => episodePlaylist ?? (episodeId ? numberedKeyframes(assets) : galleryKeyframes(assets)),
@@ -546,6 +664,7 @@ export function StoryAssetGallery({
               label={labels[asset.assetId]}
               index={index}
               onOpen={(selectedAsset) => onOpen(selectedAsset, docAssets)}
+              onOpenVideo={(video) => (onOpenVideo ? onOpenVideo(video) : onOpen(video, allLinkedVideos))}
             />
           ))}
         </div>

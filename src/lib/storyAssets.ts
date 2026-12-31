@@ -3,6 +3,7 @@ import type { SceneReadModel, StoryAssetLink } from "../types/story";
 export const compareAssetNames = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 const shotTokenPattern = /(?:^|[-_/])U(\d+)([A-Z]?)(?=[-_.]|$)/i;
 const transitionTokenPattern = /(?:^|[-_/])T(\d+)(?=[-_.]|$)/i;
+const specialSegmentPattern = /(?:^|[-_/])(KLING\d+)(?=[-_.]|$)/i;
 const shotDurationPattern = /总时长\s*[:：]\s*(?:约\s*)?(\d+(?:\.\d+)?)\s*秒/i;
 
 function isCurrentAsset(asset: StoryAssetLink | undefined): asset is StoryAssetLink {
@@ -28,9 +29,15 @@ function shotTokenFor(asset: StoryAssetLink) {
   return { number: Number.parseInt(match[1], 10), suffix: match[2].toUpperCase(), token: `U${match[1]}${match[2].toUpperCase()}` };
 }
 
+function specialSegmentFor(asset: StoryAssetLink) {
+  return `${asset.unitId ?? ""}/${asset.path}/${asset.name}`.match(specialSegmentPattern)?.[1]?.toUpperCase();
+}
+
 export function shotPromptLabel(asset: StoryAssetLink) {
   const token = shotTokenFor(asset)?.token;
+  const special = specialSegmentFor(asset);
   const transition = `${asset.path}/${asset.name}`.match(transitionTokenPattern)?.[1];
+  if (special && token) return `专项 ${special} · ${token}`;
   if (transition && token) return `转场 T${transition} · ${token}`;
   if (transition) return `转场 T${transition}`;
   return token ? `片段 ${token}` : "分镜提示词";
@@ -94,10 +101,35 @@ export function readableAssetTitle(asset: StoryAssetLink, customLabel?: string) 
 
 export function shotUnitCode(asset: StoryAssetLink) {
   const token = shotTokenFor(asset)?.token;
+  const special = specialSegmentFor(asset);
   const transition = `${asset.path}/${asset.name}`.match(transitionTokenPattern)?.[1];
+  if (special && token) return `${special}·${token}`;
   if (transition && token) return `T${transition}·${token}`;
   if (transition) return `T${transition}`;
   return token;
+}
+
+export function hasLinkedVideo(asset: StoryAssetLink | undefined) {
+  return Boolean(asset?.linkedVideos?.some((video) => Boolean(video.url)));
+}
+
+export function summarizeShotVideoProgress(assets: Array<StoryAssetLink | undefined>) {
+  const prompts = deduplicateCurrentStoryAssets(assets).filter((asset) => asset.materialType === "prompt.video");
+  let withVideo = 0;
+  let acceptedVideo = 0;
+  for (const prompt of prompts) {
+    const playable = (prompt.linkedVideos ?? []).filter((video) => Boolean(video.url));
+    if (playable.length > 0) {
+      withVideo += 1;
+      if (playable.some((video) => video.status === "ACCEPTED")) acceptedVideo += 1;
+    }
+  }
+  return {
+    total: prompts.length,
+    withVideo,
+    acceptedVideo,
+    pending: prompts.length - withVideo,
+  };
 }
 
 export function sortCurrentShotPrompts(assets: Array<StoryAssetLink | undefined>) {
@@ -107,6 +139,9 @@ export function sortCurrentShotPrompts(assets: Array<StoryAssetLink | undefined>
       const leftTransition = transitionTokenPattern.test(`${left.path}/${left.name}`);
       const rightTransition = transitionTokenPattern.test(`${right.path}/${right.name}`);
       if (leftTransition !== rightTransition) return leftTransition ? 1 : -1;
+      const leftSpecial = Boolean(specialSegmentFor(left));
+      const rightSpecial = Boolean(specialSegmentFor(right));
+      if (leftSpecial !== rightSpecial) return leftSpecial ? 1 : -1;
       const leftToken = shotTokenFor(left);
       const rightToken = shotTokenFor(right);
       if (leftToken && rightToken) {

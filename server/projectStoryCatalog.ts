@@ -30,6 +30,7 @@ interface RawSubject {
   propId?: string;
   state?: string;
   shotId?: string;
+  unitId?: string;
 }
 
 interface RawAssetBinding {
@@ -43,6 +44,14 @@ interface RawAssetBinding {
   legacyPath?: boolean;
   bindingState?: "STALE_BINDING" | "CONFLICT";
   verification?: { kind?: string; verifiedAt?: string };
+  sourcePromptAssetId?: string;
+  sourceAssetIds?: string[];
+  note?: string;
+  notes?: string;
+  durationSeconds?: number;
+  resolution?: string;
+  width?: number;
+  height?: number;
 }
 
 interface RawRequirement {
@@ -281,6 +290,57 @@ function publicVerification(raw: RawAssetBinding["verification"]): StoryAssetLin
     ...(typeof raw.kind === "string" ? { kind: raw.kind } : {}),
     ...(typeof raw.verifiedAt === "string" ? { verifiedAt: raw.verifiedAt } : {}),
   };
+}
+
+const fullUnitIdPattern = /\b(EP\d{2}-(?:S\d+|T\d+|KLING\d+)-U\d+[A-Z]?)\b/i;
+const localShotTokenPattern = /(?:^|[-_/])(U\d+[A-Z]?)(?=[-_.]|$)/i;
+const specialUnitPattern = /(?:^|[-_/])(KLING\d+|T\d+)(?=[-_.]|$)/i;
+
+function canonicalUnitId(subject?: RawSubject, pathOrName?: string): string | undefined {
+  const explicit = subject?.unitId?.trim() || subject?.shotId?.trim();
+  if (explicit) return explicit.toUpperCase();
+  const matched = pathOrName?.match(fullUnitIdPattern)?.[1];
+  return matched ? matched.toUpperCase() : undefined;
+}
+
+function sceneLocalShotToken(pathOrName?: string): string | undefined {
+  if (!pathOrName || specialUnitPattern.test(pathOrName)) return undefined;
+  const matched = pathOrName.match(localShotTokenPattern)?.[1];
+  return matched ? matched.toUpperCase() : undefined;
+}
+
+function resolutionTagFor(asset: RawAssetBinding): string | undefined {
+  if (typeof asset.resolution === "string" && asset.resolution.trim()) {
+    return asset.resolution.trim();
+  }
+  if (typeof asset.height === "number" && asset.height > 0) {
+    if (asset.height >= 2160) return "4K";
+    if (asset.height >= 1080) return "1080p";
+    if (asset.height >= 720) return "720p";
+    if (asset.height >= 480) return "480p";
+    if (typeof asset.width === "number" && asset.width > 0) return `${asset.width}×${asset.height}`;
+  }
+  return undefined;
+}
+
+function resolutionRank(resolution?: string): number {
+  const normalized = resolution?.toLowerCase() ?? "";
+  if (normalized.includes("4k") || normalized.includes("2160")) return 4;
+  if (normalized.includes("1080")) return 3;
+  if (normalized.includes("720")) return 2;
+  if (normalized.includes("480")) return 1;
+  return 0;
+}
+
+function compareLinkedVideos(left: StoryAssetLink, right: StoryAssetLink): number {
+  const leftAccepted = left.status === "ACCEPTED" ? 1 : 0;
+  const rightAccepted = right.status === "ACCEPTED" ? 1 : 0;
+  if (leftAccepted !== rightAccepted) return rightAccepted - leftAccepted;
+  const rankDiff = resolutionRank(right.resolution) - resolutionRank(left.resolution);
+  if (rankDiff !== 0) return rankDiff;
+  const timeDiff = (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "");
+  if (timeDiff !== 0) return timeDiff;
+  return left.assetId.localeCompare(right.assetId);
 }
 
 async function walkFiles(directory: string): Promise<string[]> {
@@ -593,6 +653,16 @@ export function createProjectStoryCatalog(workspaceRoot: string) {
     const status = isDiscardedStatus(asset.status)
       ? asset.status
       : assetProblems.has(asset.assetId) ? "BLOCKED" : asset.status;
+    const unitId = canonicalUnitId(asset.subject, asset.path);
+    const note = typeof asset.note === "string" && asset.note.trim()
+      ? asset.note.trim()
+      : typeof asset.notes === "string" && asset.notes.trim()
+        ? asset.notes.trim()
+        : undefined;
+    const durationSeconds = typeof asset.durationSeconds === "number" && Number.isFinite(asset.durationSeconds) && asset.durationSeconds > 0
+      ? asset.durationSeconds
+      : undefined;
+    const resolution = resolutionTagFor(asset);
     return {
       assetId: asset.assetId,
       materialType: asset.materialType,
@@ -605,6 +675,10 @@ export function createProjectStoryCatalog(workspaceRoot: string) {
       legacyPath: asset.legacyPath === true,
       ...(bindingState ? { bindingState } : {}),
       ...(verification ? { verification } : {}),
+      ...(unitId ? { unitId } : {}),
+      ...(note ? { note } : {}),
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      ...(resolution ? { resolution } : {}),
     };
   }
 
@@ -1043,6 +1117,63 @@ export function createProjectStoryCatalog(workspaceRoot: string) {
         legacyPath: false,
       }));
 
+    // Index usable shot videos so prompt.video cards can associate directly with their confirmed/generated clips.
+    const shotVideosByPromptPath = new Map<string, StoryAssetLink[]>();
+    const shotVideosByEpisodeUnit = new Map<string, StoryAssetLink[]>();
+    const shotVideosBySceneToken = new Map<string, StoryAssetLink[]>();
+    for (const [epId, shotAssets] of usableShotAssetsByEpId.entries()) {
+      for (const rawVideo of shotAssets) {
+        const videoLink = linkedAssets.get(rawVideo.assetId);
+        if (!videoLink) continue;
+        const promptSourceIds = [
+          ...(rawVideo.sourcePromptAssetId ? [rawVideo.sourcePromptAssetId] : []),
+          ...(rawVideo.sourceAssetIds ?? []),
+        ];
+        for (const sourceId of promptSourceIds) {
+          const sourceAsset = rawAssetById.get(sourceId);
+          if (sourceAsset?.materialType === "prompt.video") {
+            pushGrouped(shotVideosByPromptPath, sourceAsset.path, videoLink);
+          }
+        }
+        const unitId = canonicalUnitId(rawVideo.subject, rawVideo.path);
+        if (unitId) {
+          pushGrouped(shotVideosByEpisodeUnit, `${epId}\0${unitId}`, videoLink);
+        }
+        if (rawVideo.subject?.sceneId) {
+          const localToken = sceneLocalShotToken(rawVideo.path);
+          if (localToken && !specialUnitPattern.test(unitId ?? "")) {
+            pushGrouped(shotVideosBySceneToken, `${rawVideo.subject.sceneId}\0${localToken}`, videoLink);
+          }
+        }
+      }
+    }
+
+    function linkedVideosForPrompt(binding: RawDocumentBinding, link: StoryAssetLink): StoryAssetLink[] | undefined {
+      if (binding.materialType !== "prompt.video") return undefined;
+      const matched = new Map<string, StoryAssetLink>();
+      for (const video of shotVideosByPromptPath.get(binding.path) ?? []) {
+        matched.set(video.assetId, video);
+      }
+      const promptEpisodeId = binding.subject?.episodeId
+        ?? (binding.subject?.sceneId ? episodeIdBySceneId.get(binding.subject.sceneId) : undefined);
+      const promptUnitId = canonicalUnitId(binding.subject, binding.path);
+      if (promptEpisodeId && promptUnitId) {
+        for (const video of shotVideosByEpisodeUnit.get(`${promptEpisodeId}\0${promptUnitId}`) ?? []) {
+          matched.set(video.assetId, video);
+        }
+      }
+      if (matched.size === 0 && binding.subject?.sceneId && !specialUnitPattern.test(promptUnitId ?? "")) {
+        const localToken = sceneLocalShotToken(binding.path);
+        if (localToken) {
+          for (const video of shotVideosBySceneToken.get(`${binding.subject.sceneId}\0${localToken}`) ?? []) {
+            matched.set(video.assetId, video);
+          }
+        }
+      }
+      if (matched.size === 0) return undefined;
+      return [...matched.values()].sort(compareLinkedVideos);
+    }
+
     // Pre-index document bindings by scope and episode readiness in a single pass.
     const documentsByScopeKey = new Map<string, StoryAssetLink[]>();
     const scriptReadyEpisodeIds = new Set<string>();
@@ -1050,7 +1181,12 @@ export function createProjectStoryCatalog(workspaceRoot: string) {
     const documentBindings = storyIndex.documentBindings ?? [];
     for (let index = 0; index < documentBindings.length; index += 1) {
       const binding = documentBindings[index]!;
-      const link = linkedDocuments.get(`DOCUMENT:${index + 1}`);
+      const rawLink = linkedDocuments.get(`DOCUMENT:${index + 1}`);
+      const linkedVideos = rawLink ? linkedVideosForPrompt(binding, rawLink) : undefined;
+      const link = rawLink && linkedVideos ? { ...rawLink, linkedVideos } : rawLink;
+      if (link && rawLink && linkedVideos) {
+        linkedDocuments.set(`DOCUMENT:${index + 1}`, link);
+      }
       if (link && isCurrentStoryAsset(link)) {
         const scopeKey = binding.subject?.sceneId
           ? `scene:${binding.subject.sceneId}`

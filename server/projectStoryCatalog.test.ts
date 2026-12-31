@@ -984,4 +984,115 @@ describe("project story catalog", () => {
       code: "invalid_index",
     });
   });
+
+  it("links usable shot videos to matching prompt.video nodes while excluding discarded clips", async () => {
+    const root = await seedStoryProject();
+    const projectRoot = join(root, "story-demo");
+    const promptDir = join(projectRoot, "library", "剧情", "分集", "EP09", "分镜");
+    const videoDir = join(projectRoot, "library", "视频", "剧情", "EP09", "EP09-S04");
+    await mkdir(promptDir, { recursive: true });
+    await mkdir(videoDir, { recursive: true });
+
+    await Promise.all([
+      writeFile(join(promptDir, "EP09-S04-U01-PROMPT-v12.md"), "**总时长：45秒｜16:9**"),
+      writeFile(join(promptDir, "EP09-S04-U02A-PROMPT-v01.md"), "**总时长：16秒｜16:9**"),
+      writeFile(join(promptDir, "EP09-KLING45-U01-DEMO-PROMPT-v07.md"), "**总时长：45秒｜16:9**"),
+      writeFile(join(videoDir, "EP09-S04-U01-VIDEO-480P-v12.mp4"), "v12-accepted"),
+      writeFile(join(videoDir, "EP09-S04-U01-VIDEO-480P-v11.mp4"), "v11-superseded"),
+      writeFile(join(videoDir, "EP09-KLING45-U01-VIDEO-1080P-v01.mp4"), "kling45-accepted"),
+    ]);
+
+    await writeFile(join(projectRoot, "production", "story-index.v1.json"), JSON.stringify({
+      schemaVersion: 1,
+      story: { title: "视频关联测试", genre: [], totalEpisodes: 1, logline: "已定节点关联视频", synopsis: "验证节点与视频绑定", summaryStatus: "ACCEPTED" },
+      currentMilestone: { id: "EP09", episodeIds: ["EP09"] },
+      requirements: [],
+      characters: [],
+      locations: [],
+      documentBindings: [
+        {
+          materialType: "prompt.video",
+          path: "剧情/分集/EP09/分镜/EP09-S04-U01-PROMPT-v12.md",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-S04-U01" },
+          decisionStatus: "ACCEPTED",
+          sha256: sha256("**总时长：45秒｜16:9**"),
+        },
+        {
+          materialType: "prompt.video",
+          path: "剧情/分集/EP09/分镜/EP09-S04-U02A-PROMPT-v01.md",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-S04-U02A" },
+          decisionStatus: "DRAFT",
+          sha256: sha256("**总时长：16秒｜16:9**"),
+        },
+        {
+          materialType: "prompt.video",
+          path: "剧情/分集/EP09/分镜/EP09-KLING45-U01-DEMO-PROMPT-v07.md",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-KLING45-U01" },
+          decisionStatus: "ACCEPTED",
+          sha256: sha256("**总时长：45秒｜16:9**"),
+        },
+      ],
+      episodes: [{
+        id: "EP09",
+        title: "分镜关联示例",
+        summary: "测试集",
+        scenes: [{ id: "EP09-S04", heading: "9-4 示例场景", cast: [] }],
+      }],
+    }));
+
+    await writeFile(join(projectRoot, "production", "asset-bindings.v1.json"), JSON.stringify({
+      schemaVersion: 1,
+      assets: [
+        {
+          assetId: "VIDEO-S04-U01-V12",
+          materialType: "video.shot",
+          role: "shot-video",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-S04-U01" },
+          path: "视频/剧情/EP09/EP09-S04/EP09-S04-U01-VIDEO-480P-v12.mp4",
+          status: "ACCEPTED",
+          resolution: "480p",
+          durationSeconds: 36.04,
+          note: "480P 粗剪样片",
+          sha256: sha256("v12-accepted"),
+        },
+        {
+          assetId: "VIDEO-S04-U01-V11",
+          materialType: "video.shot",
+          role: "shot-video",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-S04-U01" },
+          path: "视频/剧情/EP09/EP09-S04/EP09-S04-U01-VIDEO-480P-v11.mp4",
+          status: "SUPERSEDED",
+          sha256: sha256("v11-superseded"),
+        },
+        {
+          assetId: "VIDEO-KLING45-U01",
+          materialType: "video.shot",
+          role: "video-shot",
+          subject: { episodeId: "EP09", sceneId: "EP09-S04", unitId: "EP09-KLING45-U01" },
+          path: "视频/剧情/EP09/EP09-S04/EP09-KLING45-U01-VIDEO-1080P-v01.mp4",
+          status: "ACCEPTED",
+          width: 1920,
+          height: 1080,
+          durationSeconds: 45.04,
+          sha256: sha256("kling45-accepted"),
+        },
+      ],
+    }));
+
+    const story = await createProjectStoryCatalog(root).readProjectStory("story-demo", { episodeId: "EP09" });
+    const prompts = story.episode?.scenes[0]?.relatedFiles ?? [];
+    const s04u01 = prompts.find((item) => item.name === "EP09-S04-U01-PROMPT-v12.md");
+    const s04u02a = prompts.find((item) => item.name === "EP09-S04-U02A-PROMPT-v01.md");
+    const kling45 = prompts.find((item) => item.name === "EP09-KLING45-U01-DEMO-PROMPT-v07.md");
+
+    expect(s04u01?.linkedVideos?.map((video) => video.assetId)).toEqual(["VIDEO-S04-U01-V12"]);
+    expect(s04u01?.linkedVideos?.[0]).toMatchObject({
+      resolution: "480p",
+      durationSeconds: 36.04,
+      note: "480P 粗剪样片",
+    });
+    expect(s04u02a?.linkedVideos).toBeUndefined();
+    expect(kling45?.linkedVideos?.map((video) => video.assetId)).toEqual(["VIDEO-KLING45-U01"]);
+    expect(kling45?.linkedVideos?.[0]?.resolution).toBe("1080p");
+  });
 });

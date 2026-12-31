@@ -249,7 +249,11 @@ def is_wan3(task):
 
 
 def is_magi2(task):
-    return task.get('model') in ('MAGI-2', 'magi-2')
+    return task.get('model') in ('MAGI-2', 'magi-2', 'MAGI-2.5', 'magi-2.5')
+
+
+def is_magi25(task):
+    return task.get('model') in ('MAGI-2.5', 'magi-2.5')
 
 
 KLING45_MODELS = ('Kling 4.5 Preview', '可灵 4.5', 'kling-v4-5')
@@ -287,8 +291,9 @@ def validate_audio_references(project, task):
             or any(kind not in ('image', 'audio', 'video') for kind in types.values())):
         raise ValueError('Complete mediaTypes required; unknown inputs cannot bypass audio checks')
     audio_ids = [node for node in task['mediaNodeIds'] if types[node] == 'audio']
-    if magi and len(audio_ids) > 5:
-        raise ValueError('MAGI_AUDIO_LIMIT: at most five audio references')
+    max_magi_audio = 10 if is_magi25(task) else 5
+    if magi and len(audio_ids) > max_magi_audio:
+        raise ValueError(f'MAGI_AUDIO_LIMIT: at most {max_magi_audio} audio references')
     refs = task.get('audioReferences', {})
     if not isinstance(refs, dict) or set(refs) != set(audio_ids):
         raise ValueError('audioReferences must map every audio node to its local path and sha256')
@@ -334,8 +339,20 @@ def validate_remote_audio(task, evidence, params=None):
         urls = data.get('url', [])
         items = data.get('resourceMeta', {}).get('items', [])
         if (len(urls) != 1 or not nonempty_string(urls[0]) or len(items) != 1
-                or items[0].get('kind') != 'audio'
-                or items[0].get('hashSha1') != measured[node]['sha1']):
+                or items[0].get('kind') != 'audio'):
+            raise ValueError('Actual audio source cannot be matched to the measured local file')
+        remote_sha1 = items[0].get('hashSha1')
+        if remote_sha1 is not None:
+            hash_ok = remote_sha1 == measured[node]['sha1']
+        else:
+            # LibTV-generated audio nodes omit resourceMeta.hashSha1 and key the
+            # immutable CDN object by its exact 64-hex SHA-256 filename stem.
+            url_stem = pathlib.PurePosixPath(urls[0].split('?', 1)[0]).stem.lower()
+            remote_dur = items[0].get('durationSec')
+            dur_ok = (isinstance(remote_dur, (int, float))
+                      and abs(Decimal(str(remote_dur)) - Decimal(str(measured[node]['seconds']))) <= Decimal('0.05'))
+            hash_ok = (len(url_stem) == 64 and url_stem == measured[node]['sha256'] and dur_ok)
+        if not hash_ok:
             raise ValueError('Actual audio source cannot be matched to the measured local file')
         if params is not None:
             refs = [ref for ref in params.get('audioList', []) if ref['nodeId'] == node]
@@ -363,6 +380,7 @@ def supports_extend_prompt(model):
                          '可灵 4.0', 'Kling 4.0', 'kling-v4',
                          '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
                          'MAGI-2', 'magi-2',
+                         'MAGI-2.5', 'magi-2.5',
                          'HappyWan', 'happywan')
 
 
@@ -370,7 +388,8 @@ def supports_enable_sound(model):
     # These schemas do not expose a sound toggle.
     return model not in ('可灵 4.0', 'Kling 4.0', 'kling-v4',
                          '可灵 4.5', 'Kling 4.5 Preview', 'kling-v4-5',
-                         'MAGI-2', 'magi-2')
+                         'MAGI-2', 'magi-2',
+                         'MAGI-2.5', 'magi-2.5')
 
 
 def video_inputs(task):
@@ -394,7 +413,7 @@ def preflight(project, task):
         bodies = [body, '\n'.join(text['data']['content']), params['prompt']]
     else:
         bodies = [body, params['prompt']]
-    if not is_magi2(task):
+    if not is_magi2(task) or is_magi25(task):
         bodies = [value.strip() for value in bodies]
     if len(set(bodies)) != 1:
         raise ValueError('Local/text/video prompt mismatch')
@@ -420,7 +439,7 @@ def preflight(project, task):
     if (params['settings'] != expected or not model_matches
             or params['modeType'] != task.get('modeType', 'mixed2video')):
         raise ValueError('Node settings differ from project-locked task')
-    advanced = params.get('advancedSettings', {})
+    advanced = params.get('advancedSettings') or {}
     if supports_extend_prompt(task['model']) and advanced.get('extendPrompt') != 0:
         raise ValueError('Unexpected prompt extension')
     if not supports_extend_prompt(task['model']) and ('extendPrompt' in advanced or 'extendPrompt' in params):

@@ -151,6 +151,86 @@ class GateTests(unittest.TestCase):
             with self.subTest(seconds=seconds), self.assertRaisesRegex(ValueError, 'MAGI_AUDIO_LIMIT'):
                 gate.validate_task(self.root, self.audio_task(seconds, model='MAGI-2'))
 
+    def test_magi25_create_and_preflight_use_schema_settings_and_audio_limit(self):
+        task = self.audio_task((10, 14.5), model='MAGI-2.5', resolution='1080p',
+                               durationSeconds=20, connectTextNode=False)
+        task.pop('textNodeId', None)
+        task.pop('enableSound', None)
+        self.assertEqual(gate.validate_audio_references(self.root, task)['totalSeconds'], 24.5)
+
+        def create_response(args):
+            if 'create' in args:
+                return {'nodeKey': 'created-magi25'}
+            node = args[1]
+            if task['mediaTypes'][node] == 'audio':
+                return self.audio_node(task, node)
+            return {'nodeKey': node, 'data': {'type': 'image'}}
+
+        with patch.object(gate, 'cli', side_effect=create_response) as remote:
+            self.invoke('create', task)
+        command = next(call.args[0] for call in remote.call_args_list if 'create' in call.args[0])
+        settings = [command[i + 1] for i, arg in enumerate(command) if arg == '-s']
+        self.assertEqual(settings, [
+            'model=MAGI-2.5', 'modeType=mixed2video',
+            'ratio=9:16', 'resolution=1080p', 'duration=20', 'count=1',
+        ])
+        self.assertFalse(any(item.startswith(('enableSound=', 'extendPrompt=')) for item in settings))
+        self.assertNotIn('--run', command)
+
+        task['videoNodeId'] = 'created-magi25'
+        body = (self.root / task['promptPath']).read_text(encoding='utf-8')
+        audio_ids = [n for n in task['mediaNodeIds'] if task['mediaTypes'][n] == 'audio']
+        params = {
+            'prompt': body, 'model': 'MAGI-2.5', 'modeType': 'mixed2video',
+            'settings': {'ratio': '9:16', 'resolution': '1080p', 'duration': 20},
+            'advancedSettings': None,
+            'imageList': [{'nodeId': 'person'}],
+            'audioList': [{'nodeId': n, 'url': 'https://example.test/' + n} for n in audio_ids],
+            'mixedListOrder': task['mediaNodeIds'],
+            'textList': [],
+        }
+        responses = [
+            {'data': {'params': params}},
+            {'edges': [{'source': n, 'target': 'created-magi25'} for n in task['mediaNodeIds']]},
+            *[self.audio_node(task, n) for n in audio_ids],
+        ]
+        with patch.object(gate, 'cli', side_effect=responses):
+            evidence = gate.preflight(self.root, task)
+        self.assertEqual(evidence['settings'], {'resolution': '1080p', 'duration': 20, 'ratio': '9:16'})
+        self.assertEqual(evidence['mediaAndEdges'], 'PASS')
+        with self.assertRaisesRegex(ValueError, 'MAGI_AUDIO_LIMIT'):
+            gate.validate_task(self.root, self.audio_task((16, 15), model='MAGI-2.5',
+                                                          resolution='1080p', connectTextNode=False))
+
+    def test_generated_audio_node_verifies_exact_sha256_url_when_sha1_omitted(self):
+        task = self.audio_task((10,), model='MAGI-2.5', resolution='1080p',
+                               durationSeconds=12, connectTextNode=False)
+        task.pop('textNodeId', None)
+        task.pop('enableSound', None)
+        sha256 = task['audioReferences']['audio-0']['sha256']
+        generated_node = {
+            'nodeKey': 'audio-0',
+            'data': {
+                'type': 'audio',
+                'url': [f'https://libtv-res.liblib.art/sd-gen-save-img/audio/{sha256}.wav'],
+                'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 10.0}]},
+            },
+        }
+        evidence = gate.validate_audio_references(self.root, task)
+        with patch.object(gate, 'cli', side_effect=[{'nodeKey': 'person', 'data': {'type': 'image'}}, generated_node]):
+            gate.validate_remote_audio(task, evidence)
+        wrong_node = {
+            'nodeKey': 'audio-0',
+            'data': {
+                'type': 'audio',
+                'url': ['https://libtv-res.liblib.art/sd-gen-save-img/audio/' + ('0' * 64) + '.wav'],
+                'resourceMeta': {'items': [{'kind': 'audio', 'durationSec': 10.0}]},
+            },
+        }
+        with patch.object(gate, 'cli', side_effect=[{'nodeKey': 'person', 'data': {'type': 'image'}}, wrong_node]):
+            with self.assertRaisesRegex(ValueError, 'cannot be matched'):
+                gate.validate_remote_audio(task, evidence)
+
     def test_audio_duration_cannot_be_unknown_nonfinite_or_without_audio(self):
         task = self.audio_task((8,))
         path = self.root / task['audioReferences']['audio-0']['path']

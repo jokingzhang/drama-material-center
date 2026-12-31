@@ -43,6 +43,11 @@ export interface StoryAssetLink {
     kind?: string;
     verifiedAt?: string;
   };
+  unitId?: string;
+  note?: string;
+  durationSeconds?: number;
+  resolution?: string;
+  linkedVideos?: StoryAssetLink[];
 }
 
 export interface StoryRequirementResult {
